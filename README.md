@@ -126,7 +126,7 @@ python train_match_slm.py --data_path ./HUST-CoMatch-8K.jsonl --output_dir ./che
 
 ## English
 
-**Matchust** brings the thoughtful card-reading experience and mutual confirmation mechanics of modern matching apps to university life—**strictly non-romantic and zero-pressure**. Built for Huazhong University of Science and Technology (HUST) during the **2026 Bingyan Studio Hackathon**, it focuses on four everyday student collaboration scenarios:
+**Matchust** brings the thoughtful card-reading experience and mutual confirmation mechanics of modern matching apps to university life, focusing on high-frequency, genuine peer connections across campus. Built for Huazhong University of Science and Technology (HUST) during the **2026 Bingyan Studio Hackathon**, it centers on four everyday student collaboration scenarios:
 
 - **Competition & Project Teams**: Hackathons, undergraduate research, and modeling contests (matching complementary skills and commitment pace).
 - **Sports & Badminton**: Casual workouts and skill-matched games (integrated directly with Bingyan's campus badminton sessions).
