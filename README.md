@@ -1,73 +1,84 @@
+<div align="center">
+
 # Matchust
 
-**华科零负担校园组队与找搭子双向推荐平台**（2026 冰岩作坊黑客松作品）
+**Zero-Burden Campus Team Formation & Activity Buddy Matching Platform (HUST · Bingyan Hackathon 2026)**
+<br/>
+**华科零负担校园组队与找搭子双向推荐平台（2026 冰岩作坊黑客松作品）**
 
-Matchust 借鉴现代匹配产品的精读卡片与双向确认机制，但 **100% 剥离恋爱相亲元素**，专注解决高校校园内 **比赛组队（黑客松 / 大创 / 数模）、运动打球（直连冰岩羽球）、期末静音自习（联动 1037wiki）、日常轻搭** 四类真实连接需求。
+[简体中文](#简体中文) · [English](#english) · [Architecture Docs](docs/ARCHITECTURE.md)
 
----
-
-## 核心特性
-
-### 1. 消费级克制体验（去后台感、无社交包袱）
-- **今日推荐（杂志单卡精读流）**：参考 Hinge 与青藤之恋的排版哲学，采用单卡居中问答引文、插画风人物头像与实名学籍徽章，告别表单堆砌。
-- **搭子广场（双列实时卡片流）**：参考 Luma 极简卡片流，支持按场景快速浏览校内组局动态，并可一键发布个人找搭子卡片。
-- **单次轻约定（一事一约 · 事完即散）**：无需交换私人微信背负长期社交压力，双方确认后生成日历式行程卡，活动结束后自动完结归档。
-
-### 2. 双向互惠配对小模型（`Matchust-SLM`）+ 纳什公平分配（`NSW`）
-- **破解传统向量检索的对称性失灵**：传统双塔余弦相似度 $\cos(e_A, e_B)$ 会将“两个纯后端互撞”误判为高相似，却漏杀“后端寻设计 vs 设计寻后端”的异质互补组合。Matchust 显式建模非对称槽位 `[OFFER]` / `[SEEK]` / `[BOUNDARY]`，同时评估 $P(A\to B)$、$P(B\to A)$ 与相处节奏融洽度。
-- **消除组队广场“单邀锁死”与马太效应**：引入容量约束的纳什社会福利（Nash Social Welfare）全局图匹配思想，缓解稀缺前端/设计角色被扎堆锁死、长尾同学落单的拥堵问题（内置「算法评测」页提供实时仿真对比）。
-
-### 3. 冰岩开放平台（`open.bingyan.net`）深度融合与隐私保护
-- **课表零隐私暴露**：调用 `GET /v1/schedule/days` 后仅在内存中即时提取 `7 × 3` 二进制空闲时段掩码用于匹配共同空档，**原始课程名称与上课教室即刻丢弃，绝不落盘或对外展示**。
-- **原生校园服务联动**：支持校验华科学籍资料（`/v1/me`）、同报冰岩校园羽球场次（`/v1/badminton/matches/{id}/apply`）、挂载 `1037wiki` 复习真题包，以及直接写入 **Hustoday 手机锁屏定时提醒 Push**（`/v1/me/notifications`）。
+</div>
 
 ---
 
-## 项目目录结构
+<a id="简体中文"></a>
+
+## 简体中文
+
+**Matchust** 借鉴了现代社交匹配产品的卡片精读体验与双向确认机制，但 **100% 剥离恋爱与相亲要素**，专注于解决高校校园内四类高频且纯粹的同伴连接需求：
+
+- **比赛组队**：黑客松、大创、数学建模与课程项目（强调异质技能互补与投入节奏对齐）
+- **运动打球**：羽毛球、夜跑等轻运动（强调水平对等 / 老带新，直连冰岩校园羽球场次）
+- **期末自习**：同科图书馆互助监督（强调 I/E 社交边界对齐，联动 `1037wiki` 历年真题资料）
+- **日常轻搭**：拼饭 AA、周末徒步、校园同好交流（强调一事一约、事完即散）
+
+### 核心亮点
+
+1. **克制、无社交包袱的产品体验**
+   - **今日推荐**：采用单卡居中杂志排版（问答引文、手绘人物头像、华科实名学籍徽章），避免表单与仪表盘堆砌。
+   - **搭子广场**：双列实时动态卡片流，支持按场景筛选与一键发布个人找搭子卡片。
+   - **单次轻约定（一事一约 · 事完即散）**：无需一上来交换私人微信背负社交债务；双方确认后生成日历式行程卡，活动结束后自动完结归档。
+
+2. **双向互惠配对小模型（`Matchust-SLM`）+ 纳什公平分配（`NSW`）**
+   - **打破对称向量检索局限**：传统双塔余弦相似度 $\cos(e_A, e_B)$ 往往会误推“两个纯后端互撞”，而漏召回“后端寻 UI 设计 vs UI 设计寻后端”的互补搭档。Matchust 显式构建非对称槽位 `[OFFER]` / `[SEEK]` / `[BOUNDARY]`，解耦评估 $P(A \to B)$、$P(B \to A)$ 与相处边界融洽度。
+   - **缓解组队广场“单邀锁死”拥堵**：引入容量约束的纳什社会福利（Nash Social Welfare）全局图匹配思想，抑制稀缺角色被扎堆锁死带来的长尾落单现象（内置「算法评测」页面提供单对盲测与百人组队仿真对比）。
+
+3. **冰岩开放平台（`open.bingyan.net`）深度融合与零隐私课表**
+   - **零知识空闲掩码**：调用 `GET /v1/schedule/days` 后仅在内存中即时提取 `7 × 3` 二进制空闲时段掩码，**原始课程名称、教师与上课教室即刻丢弃，绝不落盘或对外展示**。
+   - **校园生态闭环**：支持核验华科学籍资料（`/v1/me`）、同报冰岩羽球场次（`/v1/badminton/matches/{id}/apply`）、关联 `1037wiki` 复习包，以及直接写入 **Hustoday 手机锁屏定时防鸽提醒**（`/v1/me/notifications`）。
+
+### 目录结构
 
 ```text
 Matchust/
 ├── backend/
 │   ├── app/
-│   │   ├── main.py                      # FastAPI 服务入口与 REST 路由
-│   │   ├── schemas.py                   # Pydantic 数据契约定义
+│   │   ├── main.py                      # FastAPI 服务入口与 REST API 路由
+│   │   ├── schemas.py                   # Pydantic 请求与响应数据模型
 │   │   ├── data/hust_sandbox.py         # 华科四场景沙盒池与跨校区折中地点规则
 │   │   ├── integrations/bingyan_client.py # 冰岩开放平台异步客户端与零知识课表转换
-│   │   └── matcher/slm_engine.py        # 双向互惠评分引擎、NSW 公平分配与广场死锁仿真
+│   │   └── matcher/slm_engine.py        # 双向互惠评分引擎、NSW 公平分配与广场仿真
 │   ├── training/
 │   │   └── train_match_slm.py           # 基于 BAAI/bge-reranker-v2-m3 的多头双向微调脚本
 │   ├── .env.example                     # 环境变量配置模板
-│   └── requirements.txt                 # Python 后端依赖清单
+│   └── requirements.txt                 # Python 后端依赖
 ├── frontend/
 │   ├── src/
 │   │   ├── components/
 │   │   │   ├── Navbar.tsx               # 极简顶部导航栏
 │   │   │   ├── AvatarPortrait.tsx       # 扁平插画风人物头像组件
-│   │   │   ├── CuratedMatchView.tsx     # 「今日推荐」居中杂志单卡视图
-│   │   │   ├── PlazaGridView.tsx        # 「搭子广场」双列动态视图
+│   │   │   ├── CuratedMatchView.tsx     # 「今日推荐」杂志单卡精读视图
+│   │   │   ├── PlazaGridView.tsx        # 「搭子广场」双列卡片动态视图
 │   │   │   ├── ContractsView.tsx        # 「我的约定」日历式行程卡视图
-│   │   │   ├── ProfileDrawer.tsx        # 「我的名片」偏好与冰岩账号同步侧滑抽屉
+│   │   │   ├── ProfileDrawer.tsx        # 「我的名片」偏好与冰岩账号同步抽屉
 │   │   │   ├── PublishModal.tsx         # 发布找搭子卡片弹窗
-│   │   │   └── AlgorithmLabView.tsx     # 「算法评测」向量陷阱盲测与全局匹配仿真页
+│   │   │   └── AlgorithmLabView.tsx     # 「算法评测」对比实验与全局匹配仿真
 │   │   ├── api.ts                       # 前端接口请求封装
 │   │   ├── types.ts                     # TypeScript 类型定义
 │   │   ├── App.tsx                      # 应用根组件
-│   │   └── index.css                    # 设计系统变量与排版样式
+│   │   └── index.css                    # 主题色板与排版样式
 │   ├── package.json
 │   └── vite.config.ts
 └── docs/
-    └── ARCHITECTURE.md                  # 算法设计、接口映射与后续迭代路线图
+    └── ARCHITECTURE.md                  # 架构设计与算法演进说明
 ```
 
----
+### 本地快速启动
 
-## 本地快速运行
+**环境要求**：Python 3.10+、Node.js 20+
 
-### 环境要求
-- **Python** 3.10+
-- **Node.js** 20+
-
-### 1. 启动后端（FastAPI，默认端口 `8000`）
+1. **启动后端（FastAPI，端口 `8000`）**
 
 ```bash
 cd backend
@@ -83,7 +94,7 @@ cp .env.example .env
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-### 2. 启动前端（Vite + React，默认端口 `5173`）
+2. **启动前端（Vite + React，端口 `5173`）**
 
 ```bash
 cd frontend
@@ -91,15 +102,11 @@ npm install
 npm run dev
 ```
 
-浏览器打开 `http://127.0.0.1:5173` 即可使用。
-- 默认内置华科四场景体验数据，开箱即用；
-- 点击右上角 **「我的名片」** 粘贴在 [冰岩开放平台](https://open.bingyan.net/keys) 创建的 API Key，即可实时同步个人无课时段并启用真机 Hustoday 手机推送。
+打开 `http://127.0.0.1:5173` 即可使用（内置华科沙盒数据开箱即用；在右上角「我的名片」中填入 [open.bingyan.net/keys](https://open.bingyan.net/keys) 创建的 API Key 即可切换为真实课表与手机推送）。
 
----
+### 离线小模型微调（GPU 环境）
 
-## 离线配对小模型微调（GPU 环境）
-
-`backend/training/train_match_slm.py` 提供了在 `BAAI/bge-reranker-v2-m3` 基座上微调多头双向交叉编码器（同时回归 $P(A\to B)$、$P(B\to A)$、相处融洽度与 5 类匹配关系归因）的完整 PyTorch 脚本：
+[`backend/training/train_match_slm.py`](backend/training/train_match_slm.py) 提供了在 `BAAI/bge-reranker-v2-m3` 基座上微调多头双向交叉编码器的 PyTorch 训练脚手架：
 
 ```bash
 cd backend/training
@@ -109,8 +116,104 @@ python train_match_slm.py --data_path ./HUST-CoMatch-8K.jsonl --output_dir ./che
 
 ---
 
-## 后续迭代计划（TODO）
+<a id="english"></a>
 
-- [ ] 使用多智能体沙盘并发合成 `HUST-CoMatch-8K` 蒸馏训练集，完成 GPU 实训权重接入与消融指标评测
-- [ ] 引入 SQLite / PostgreSQL 持久化存储与基于冰岩 OAuth / 设备码的真实多用户登录体系
-- [ ] 打磨移动端扫码响应式体验与卡片细节交互动画
+## English
+
+**Matchust** brings the thoughtful card-reading experience and mutual confirmation mechanics of modern matching apps to university life—**strictly non-romantic and zero-pressure**. Built for Huazhong University of Science and Technology (HUST) during the **2026 Bingyan Studio Hackathon**, it focuses on four everyday student collaboration scenarios:
+
+- **Competition & Project Teams**: Hackathons, undergraduate research, and modeling contests (matching complementary skills and commitment pace).
+- **Sports & Badminton**: Casual workouts and skill-matched games (integrated directly with Bingyan's campus badminton sessions).
+- **Quiet Study Sessions**: Course-aligned exam prep with explicit silent/social boundaries and `1037wiki` past-paper resources.
+- **Casual Meetups**: One-off meal sharing, weekend campus walks, and interest chats with zero follow-up obligation.
+
+### Key Highlights
+
+1. **Calm, Consumer-Grade Experience Without Social Debt**
+   - **Curated Daily Feed (`今日推荐`)**: Editorial single-card layout inspired by Hinge and Luma, featuring illustrated portraits, campus verification badges, and concise prompts instead of cluttered dashboards.
+   - **Open Plaza (`搭子广场`)**: Clean two-column activity grid to browse and publish buddy requests in seconds.
+   - **One-Off Light Contracts (`我的约定`)**: Calendar-style meetup tickets that avoid awkward early private-contact sharing and automatically archive after the activity ends.
+
+2. **Reciprocal Small Language Model (`Matchust-SLM`) + Nash Social Welfare (`NSW`)**
+   - **Beyond Symmetric Cosine Similarity**: Standard bi-encoder embeddings $\cos(e_A, e_B)$ frequently misfire on complementary requests (e.g., matching *Backend seeking UI* with another *Backend seeking UI*, while missing *UI seeking Backend*). Matchust serializes asymmetric `[OFFER]`, `[SEEK]`, and `[BOUNDARY]` slots to model $P(A \to B)$, $P(B \to A)$, and collaboration harmony independently.
+   - **Mitigating Plaza Head-of-Line Blocking**: Applies capacity-aware Nash Social Welfare principles across the bilateral compatibility matrix to prevent popular scarce roles (e.g., designers/frontend) from locking up all invites and leaving long-tail students stranded. Live benchmarks are built into the **Algorithm Lab (`算法评测`)** tab.
+
+3. **Deep Integration with Bingyan Open Platform (`open.bingyan.net`)**
+   - **Zero-Knowledge Schedule Mask**: Fetches `/v1/schedule/days` and immediately converts schedules in memory into a `7 × 3` binary availability bitmask—**course names and classroom locations are discarded immediately and never stored or shared**.
+   - **Real Campus Execution Loop**: Verifies student campus/major (`/v1/me`), supports co-applying to real campus badminton matches (`/v1/badminton/matches/{id}/apply`), attaches `1037wiki` study materials, and schedules native Hustoday lock-screen reminders (`/v1/me/notifications`).
+
+### Repository Structure
+
+```text
+Matchust/
+├── backend/
+│   ├── app/
+│   │   ├── main.py                      # FastAPI entry point & REST routes
+│   │   ├── schemas.py                   # Pydantic request/response models
+│   │   ├── data/hust_sandbox.py         # HUST 4-scene sandbox pool & campus midpoints
+│   │   ├── integrations/bingyan_client.py # Async Bingyan Open Platform client & ZK bitmask
+│   │   └── matcher/slm_engine.py        # Bilateral scorer, NSW allocation & plaza simulator
+│   ├── training/
+│   │   └── train_match_slm.py           # Multi-head cross-encoder fine-tuning script (PyTorch)
+│   ├── .env.example                     # Environment configuration template
+│   └── requirements.txt                 # Backend Python dependencies
+├── frontend/
+│   ├── src/
+│   │   ├── components/                  # Editorial UI views, profile drawer & algorithm lab
+│   │   ├── api.ts                       # Typed API client
+│   │   ├── types.ts                     # TypeScript definitions
+│   │   ├── App.tsx                      # Root application state
+│   │   └── index.css                    # Design tokens & typography
+│   ├── package.json
+│   └── vite.config.ts
+└── docs/
+    └── ARCHITECTURE.md                  # Detailed algorithm & architecture notes
+```
+
+### Quick Start
+
+**Prerequisites**: Python 3.10+, Node.js 20+
+
+1. **Start the Backend (FastAPI on port `8000`)**
+
+```bash
+cd backend
+python -m venv .venv
+
+# Windows PowerShell:
+.\.venv\Scripts\Activate.ps1
+# macOS / Linux:
+# source .venv/bin/activate
+
+pip install -r requirements.txt
+cp .env.example .env
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+2. **Start the Frontend (Vite + React on port `5173`)**
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Visit `http://127.0.0.1:5173`. The app runs out of the box in sandbox mode; click **我的名片 (My Card)** in the top-right corner and paste an API key from [open.bingyan.net/keys](https://open.bingyan.net/keys) to sync your live HUST schedule and phone push notifications.
+
+### Offline SLM Fine-Tuning (GPU)
+
+[`backend/training/train_match_slm.py`](backend/training/train_match_slm.py) trains a multi-head reciprocal cross-encoder on `BAAI/bge-reranker-v2-m3` to jointly predict $P(A \to B)$, $P(B \to A)$, boundary harmony, and relation types:
+
+```bash
+cd backend/training
+pip install torch transformers datasets accelerate
+python train_match_slm.py --data_path ./HUST-CoMatch-8K.jsonl --output_dir ./checkpoints/matchust-slm
+```
+
+---
+
+## Roadmap
+
+- [ ] Generate the `HUST-CoMatch-8K` multi-agent distillation dataset and plug trained `Matchust-SLM` checkpoints into production inference
+- [ ] Add persistent storage (SQLite / PostgreSQL) and Bingyan OAuth multi-user sessions
+- [ ] Refine mobile gestures, responsive polish, and visual assets
