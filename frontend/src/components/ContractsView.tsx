@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Bell, Check, Clock, MapPin } from 'lucide-react';
 import { AvatarPortrait } from './AvatarPortrait';
+import { CampusCoverArt } from './CampusCoverArt';
 import { api } from '../api';
 import type { ContractTicket } from '../types';
 
@@ -64,168 +65,180 @@ export const ContractsView: React.FC<ContractsViewProps> = ({
   };
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-8 pb-20 space-y-6">
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-8 pb-20 space-y-6">
       <div className="flex items-baseline justify-between">
         <div>
-          <h1 className="text-[22px] font-bold tracking-[-0.02em] text-[#141517]">我的约定</h1>
+          <h1 className="text-[22px] font-bold tracking-[-0.02em] text-[#141517]">我的单次行程票夹</h1>
           <p className="text-[13.5px] text-[#7A7F87] mt-1">
-            所有约定均为单次合作或同行，活动结束后自动完结归档。
+            凭碰面口令轻装赴约，无需交换私人微信；活动结束后自动完结归档。
           </p>
         </div>
         {contracts.length > 0 && (
-          <span className="text-[13px] text-[#8A8F98]">{contracts.length} 项记录</span>
+          <span className="text-[13px] text-[#8A8F98]">{contracts.length} 张票券</span>
         )}
       </div>
 
       {contracts.length === 0 ? (
-        <div className="bg-white rounded-[24px] border border-[#E8E6E0] px-8 py-14 text-center space-y-4">
-          <p className="text-[15px] font-medium text-[#141517]">暂时还没有待赴约的行程</p>
+        <div className="bg-white rounded-[26px] border border-[#E8E6E0] px-8 py-16 text-center space-y-4 shadow-2xs">
+          <p className="text-[16px] font-semibold text-[#141517]">票夹里还没有待赴约的行程</p>
           <p className="text-[13.5px] text-[#8A8F98] max-w-sm mx-auto leading-relaxed">
-            在「今日推荐」或「搭子广场」遇到节奏合拍的同学，打个招呼即可生成单次行程卡。
+            去「今日推荐」挑一位合拍的同学，或直接认领卡片上的空缺席位，即可签发一张单次行程票。
           </p>
           <div className="pt-2">
             <button
               onClick={onGoDiscover}
-              className="px-5 py-2.5 rounded-full bg-[#141517] hover:bg-[#2A2C30] text-white text-[13.5px] font-medium transition-colors"
+              className="px-6 py-2.5 rounded-full bg-[#141517] hover:bg-[#2A2C30] text-white text-[13.5px] font-medium transition-colors"
             >
-              去看看今日推荐
+              去翻看今日推荐
             </button>
           </div>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-5">
           {contracts.map((t) => {
             const archived = t.status === 'archived';
-            const dayHead = t.slot_label.slice(0, 2) || '本周';
-            const timeTail = t.slot_label.slice(2).trim() || '约定时间';
+            const passPin = t.ticket_code.slice(-4);
 
             return (
               <div
                 key={t.id}
-                className={`bg-white rounded-[24px] border border-[#E8E6E0] p-6 transition-opacity ${
-                  archived ? 'opacity-55' : 'shadow-[0_1px_6px_rgba(20,21,23,0.03)]'
+                className={`relative bg-white rounded-[26px] border border-[#E4E1D8] overflow-hidden transition-all ${
+                  archived
+                    ? 'opacity-55 grayscale-[0.4]'
+                    : 'shadow-[0_8px_26px_-8px_rgba(20,21,23,0.07)]'
                 }`}
               >
-                <div className="flex flex-col sm:flex-row gap-5 items-start">
-                  {/* Left Luma-style Calendar Tile */}
-                  <div className="w-16 h-16 rounded-2xl bg-[#F4F3EF] border border-[#EAE8E1] flex flex-col items-center justify-center shrink-0">
-                    <span className="text-[11px] font-medium text-[#8A8F98]">
-                      {SCENE_NAME[t.scene] || '单次局'}
-                    </span>
-                    <span className="text-[17px] font-bold text-[#141517] mt-0.5">{dayHead}</span>
+                {/* Atmospheric Scene Banner */}
+                <div className="relative">
+                  <CampusCoverArt
+                    scene={t.scene}
+                    seed={t.partner_alias}
+                    campus={t.partner_campus}
+                    className="h-[74px] w-full"
+                  />
+                  <div className="absolute top-3.5 right-4 backdrop-blur-md bg-white/90 rounded-full px-3 py-0.5 text-[11.5px] font-semibold text-[#141517]">
+                    {archived ? '已归档完结' : `${SCENE_NAME[t.scene] || '单次局'} · 待赴约`}
+                  </div>
+                </div>
+
+                {/* Upper Pass Body */}
+                <div className="px-6 pt-5 pb-5 space-y-4">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                      <AvatarPortrait seed={t.partner_alias} size="md" />
+                      <div>
+                        <h3 className="text-[17px] font-bold text-[#141517]">
+                          与 {t.partner_alias} 的单次约定
+                        </h3>
+                        <p className="text-[12.5px] text-[#7A7F87]">
+                          {t.partner_major} · {t.partner_campus.replace('公寓', '')}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Thoughtful Real-Campus Meetup Passphrase! */}
+                    <div className="text-right shrink-0 bg-[#F8F7F4] border border-[#EAE8E1] rounded-xl px-3 py-1.5">
+                      <div className="text-[10.5px] text-[#8A8F98]">碰面暗号</div>
+                      <div className="font-mono text-[15px] font-bold tracking-wider text-[#156A54]">
+                        #{passPin}
+                      </div>
+                    </div>
                   </div>
 
-                  {/* Center Event Details */}
-                  <div className="flex-1 min-w-0 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <AvatarPortrait seed={t.partner_alias} size="sm" />
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <h3 className="text-[16px] font-semibold text-[#141517]">
-                              与 {t.partner_alias} 的约定
-                            </h3>
-                            <span
-                              className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${
-                                archived
-                                  ? 'bg-[#F4F3EF] text-[#8A8F98]'
-                                  : 'bg-[#ECF5F2] text-[#156A54]'
-                              }`}
-                            >
-                              {archived ? '已归档' : '待赴约'}
-                            </span>
-                          </div>
-                          <p className="text-[12.5px] text-[#7A7F87]">
-                            {t.partner_major} · {t.partner_campus.replace('公寓', '')}
-                          </p>
-                        </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-2xl bg-[#FAF9F6] border border-[#EFECE6] text-[13px]">
+                    <div className="flex items-start gap-2">
+                      <Clock className="w-4 h-4 text-[#8A8F98] mt-0.5 shrink-0" />
+                      <div>
+                        <div className="text-[11px] text-[#8A8F98]">约定时间</div>
+                        <div className="font-medium text-[#141517]">{t.slot_label}</div>
                       </div>
-
-                      <span className="text-[12px] font-mono text-[#9AA0A6]">{t.ticket_code}</span>
                     </div>
-
-                    <div className="flex flex-wrap gap-x-6 gap-y-1.5 text-[13.5px] text-[#4A4E54]">
-                      <span className="flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5 text-[#8A8F98]" />
-                        {dayHead} {timeTail}
-                      </span>
-                      <span className="flex items-center gap-1.5">
-                        <MapPin className="w-3.5 h-3.5 text-[#8A8F98]" />
-                        {t.location}
-                      </span>
+                    <div className="flex items-start gap-2">
+                      <MapPin className="w-4 h-4 text-[#8A8F98] mt-0.5 shrink-0" />
+                      <div>
+                        <div className="text-[11px] text-[#8A8F98]">碰面地点</div>
+                        <div className="font-medium text-[#141517]">{t.location}</div>
+                      </div>
                     </div>
+                  </div>
 
-                    <div className="flex flex-wrap gap-1.5">
-                      {t.boundary_agreements.map((b) => (
-                        <span
-                          key={b}
-                          className="px-2.5 py-0.5 rounded-full bg-[#F4F3EF] text-[#5F6368] text-[12px]"
+                  <div className="flex flex-wrap gap-1.5">
+                    {t.boundary_agreements.map((b) => (
+                      <span
+                        key={b}
+                        className="px-2.5 py-0.5 rounded-full bg-[#F4F3EF] text-[#5F6368] text-[12px]"
+                      >
+                        {b}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Physical Perforated Tear Line with Semicircular Notches */}
+                <div className="relative flex items-center">
+                  <div className="w-5 h-5 rounded-full bg-[#F6F5F2] border border-[#E4E1D8] -ml-2.5 shrink-0" />
+                  <div className="flex-1 border-t border-dashed border-[#DFDCD3]" />
+                  <div className="w-5 h-5 rounded-full bg-[#F6F5F2] border border-[#E4E1D8] -mr-2.5 shrink-0" />
+                </div>
+
+                {/* Lower Pass Stub: Hustoday Reminder & Bingyan Actions */}
+                <div className="px-6 py-4 bg-[#FCFBF9] space-y-3">
+                  <p className="text-[12.5px] text-[#666B73] leading-relaxed">{t.icebreaker}</p>
+
+                  {notes[t.id] && (
+                    <div className="text-[12px] text-[#156A54] bg-[#ECF5F2] px-3.5 py-2 rounded-xl">
+                      {notes[t.id]}
+                    </div>
+                  )}
+
+                  {!archived && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          disabled={busyId === t.id}
+                          onClick={() => handleSchedulePush(t.id)}
+                          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-[12.5px] font-medium transition-colors ${
+                            t.push_scheduled
+                              ? 'bg-[#ECF5F2] text-[#156A54]'
+                              : 'bg-[#141517] hover:bg-[#2A2C30] text-white'
+                          }`}
                         >
-                          {b}
-                        </span>
-                      ))}
-                    </div>
+                          {t.push_scheduled ? (
+                            <>
+                              <Check className="w-3.5 h-3.5" />
+                              <span>已设 Hustoday 手机准时提醒</span>
+                            </>
+                          ) : (
+                            <>
+                              <Bell className="w-3.5 h-3.5" />
+                              <span>同步至 Hustoday 手机提醒</span>
+                            </>
+                          )}
+                        </button>
 
-                    <p className="text-[13px] text-[#5F6368] leading-relaxed pt-1">
-                      {t.icebreaker}
-                    </p>
-
-                    {notes[t.id] && (
-                      <div className="text-[12.5px] text-[#156A54] bg-[#ECF5F2] px-3.5 py-2 rounded-xl">
-                        {notes[t.id]}
-                      </div>
-                    )}
-
-                    {/* Bottom Clean Action Row */}
-                    {!archived && (
-                      <div className="pt-3 border-t border-[#F2F0EA] flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex flex-wrap items-center gap-2">
+                        {t.linked_resource && t.linked_resource.kind === 'badminton' && (
                           <button
-                            disabled={busyId === t.id}
-                            onClick={() => handleSchedulePush(t.id)}
-                            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[12.5px] font-medium transition-colors ${
-                              t.push_scheduled
-                                ? 'bg-[#ECF5F2] text-[#156A54]'
-                                : 'bg-[#141517] hover:bg-[#2A2C30] text-white'
+                            disabled={t.badminton_applied || busyId === t.id}
+                            onClick={() => handleApplyBadminton(t.id)}
+                            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[12.5px] font-medium border transition-colors ${
+                              t.badminton_applied
+                                ? 'bg-[#ECF5F2] border-transparent text-[#156A54]'
+                                : 'bg-white border-[#E2DFD7] hover:border-[#141517] text-[#141517]'
                             }`}
                           >
-                            {t.push_scheduled ? (
-                              <>
-                                <Check className="w-3.5 h-3.5" />
-                                <span>已开启 Hustoday 准时提醒</span>
-                              </>
-                            ) : (
-                              <>
-                                <Bell className="w-3.5 h-3.5" />
-                                <span>同步至 Hustoday 手机提醒</span>
-                              </>
-                            )}
+                            {t.badminton_applied ? '已同报冰岩羽球场次' : '同报该场冰岩羽球'}
                           </button>
-
-                          {t.linked_resource && t.linked_resource.kind === 'badminton' && (
-                            <button
-                              disabled={t.badminton_applied || busyId === t.id}
-                              onClick={() => handleApplyBadminton(t.id)}
-                              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[12.5px] font-medium border transition-colors ${
-                                t.badminton_applied
-                                  ? 'bg-[#ECF5F2] border-transparent text-[#156A54]'
-                                  : 'bg-white border-[#E2DFD7] hover:border-[#141517] text-[#141517]'
-                              }`}
-                            >
-                              {t.badminton_applied ? '已同步报名冰岩羽球场次' : '同报该场冰岩羽球'}
-                            </button>
-                          )}
-                        </div>
-
-                        <button
-                          onClick={() => handleArchive(t.id)}
-                          className="text-[12.5px] text-[#8A8F98] hover:text-[#141517] transition-colors"
-                        >
-                          结束并归档
-                        </button>
+                        )}
                       </div>
-                    )}
-                  </div>
+
+                      <button
+                        onClick={() => handleArchive(t.id)}
+                        className="text-[12.5px] text-[#8A8F98] hover:text-[#141517] transition-colors"
+                      >
+                        事完归档
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             );

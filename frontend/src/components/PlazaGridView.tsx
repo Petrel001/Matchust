@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, Clock, MapPin, Plus, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AvatarPortrait } from './AvatarPortrait';
+import { CampusCoverArt } from './CampusCoverArt';
 import { api } from '../api';
 import type {
   CandidateProfile,
@@ -19,11 +20,18 @@ interface PlazaGridViewProps {
 }
 
 const SCENE_FILTERS: { id: 'all' | SceneType; label: string }[] = [
-  { id: 'all', label: '全部动态' },
+  { id: 'all', label: '全部局' },
   { id: 'team', label: '比赛组队' },
   { id: 'badminton', label: '运动打球' },
   { id: 'study', label: '期末自习' },
   { id: 'casual', label: '日常轻搭' },
+];
+
+const CAMPUS_FILTERS = [
+  { id: 'all', label: '全校' },
+  { id: '东校区', label: '韵苑 · 东区' },
+  { id: '中校区', label: '沁苑 · 中区' },
+  { id: '西校区', label: '紫菘 · 西区' },
 ];
 
 const SCENE_LABEL: Record<SceneType, string> = {
@@ -65,7 +73,8 @@ export const PlazaGridView: React.FC<PlazaGridViewProps> = ({
   onGoToContracts,
 }) => {
   const [posts, setPosts] = useState<CandidateProfile[]>([]);
-  const [filter, setFilter] = useState<'all' | SceneType>('all');
+  const [sceneFilter, setSceneFilter] = useState<'all' | SceneType>('all');
+  const [campusFilter, setCampusFilter] = useState<string>('all');
   const [selected, setSelected] = useState<CandidateProfile | null>(null);
   const [joining, setJoining] = useState(false);
 
@@ -73,12 +82,18 @@ export const PlazaGridView: React.FC<PlazaGridViewProps> = ({
     api.getPlaza().then(setPosts).catch(console.error);
   }, [refreshKey]);
 
-  const filtered = filter === 'all' ? posts : posts.filter((p) => p.scene === filter);
+  const filtered = posts.filter((p) => {
+    const okScene = sceneFilter === 'all' || p.scene === sceneFilter;
+    const okCampus = campusFilter === 'all' || p.campus.includes(campusFilter);
+    return okScene && okCampus;
+  });
 
   const handleJoin = async (cand: CandidateProfile) => {
     setJoining(true);
     try {
-      const slot = cand.free_slots[0] ? SLOT_SHORT[cand.free_slots[0]] || '本周空闲时段' : '本周空闲时段';
+      const slot = cand.free_slots[0]
+        ? SLOT_SHORT[cand.free_slots[0]] || '本周空闲时段'
+        : '本周空闲时段';
       const defaultLoc: Record<SceneType, string> = {
         team: '梧桐语问学中心 / 线上同步',
         badminton: '西边体育馆 / 光谷体育馆',
@@ -90,7 +105,7 @@ export const PlazaGridView: React.FC<PlazaGridViewProps> = ({
         user_intent: { ...userIntent, scene: cand.scene },
         slot_label: slot,
         midpoint_location: defaultLoc[cand.scene],
-        overall_score: 0.91,
+        overall_score: 0.92,
         relation_type: SCENE_LABEL[cand.scene],
         linked_resource: null,
       });
@@ -106,37 +121,59 @@ export const PlazaGridView: React.FC<PlazaGridViewProps> = ({
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-6 pb-20 space-y-6">
-      {/* Header & Filter Strip */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-1 overflow-x-auto">
-          {SCENE_FILTERS.map((f) => {
-            const active = filter === f.id;
-            return (
-              <button
-                key={f.id}
-                onClick={() => setFilter(f.id)}
-                className={`px-3.5 py-1.5 rounded-full text-[14px] whitespace-nowrap transition-colors ${
-                  active
-                    ? 'bg-[#141517] text-white font-medium'
-                    : 'text-[#666B73] hover:text-[#141517] hover:bg-black/[0.04]'
-                }`}
-              >
-                {f.label}
-              </button>
-            );
-          })}
+      {/* Filter Bar: Scene + Campus Proximity */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 bg-white p-1 rounded-full border border-[#E6E4DD]">
+            {SCENE_FILTERS.map((f) => {
+              const active = sceneFilter === f.id;
+              return (
+                <button
+                  key={f.id}
+                  onClick={() => setSceneFilter(f.id)}
+                  className={`px-3.5 py-1.5 rounded-full text-[13px] whitespace-nowrap transition-colors ${
+                    active
+                      ? 'bg-[#141517] text-white font-medium'
+                      : 'text-[#666B73] hover:text-[#141517]'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Campus Quick Filter */}
+          <div className="flex items-center gap-1">
+            {CAMPUS_FILTERS.map((cf) => {
+              const active = campusFilter === cf.id;
+              return (
+                <button
+                  key={cf.id}
+                  onClick={() => setCampusFilter(cf.id)}
+                  className={`px-3 py-1.5 rounded-full text-[12.5px] whitespace-nowrap transition-colors ${
+                    active
+                      ? 'bg-[#ECF5F2] text-[#156A54] font-semibold'
+                      : 'text-[#7A7F87] hover:text-[#141517] hover:bg-black/[0.03]'
+                  }`}
+                >
+                  {cf.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <button
           onClick={onOpenPublishModal}
-          className="self-start sm:self-auto inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white border border-[#E2DFD7] hover:border-[#141517] text-[13px] font-medium text-[#141517] transition-colors"
+          className="self-start md:self-auto inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#141517] hover:bg-[#27292D] text-white text-[13px] font-medium shadow-2xs transition-all"
         >
           <Plus className="w-3.5 h-3.5" />
-          <span>发布我的找搭子卡片</span>
+          <span>发起新局</span>
         </button>
       </div>
 
-      {/* Luma-style Clean 2-Column Activity Cards */}
+      {/* Tactile 2-Column Activity Cards with Visual Empty Seat Hook */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {filtered.map((item) => {
           const slotsText = item.free_slots
@@ -148,75 +185,65 @@ export const PlazaGridView: React.FC<PlazaGridViewProps> = ({
             <div
               key={item.id}
               onClick={() => setSelected(item)}
-              className="group cursor-pointer bg-white rounded-[22px] border border-[#E8E6E0] hover:border-[#CFCBC2] p-5 sm:p-6 shadow-[0_1px_4px_rgba(20,21,23,0.02)] hover:shadow-[0_8px_24px_rgba(20,21,23,0.05)] transition-all flex flex-col justify-between gap-4"
+              className="group cursor-pointer bg-white rounded-[24px] border border-[#E6E4DD] hover:border-[#C5C0B6] overflow-hidden shadow-[0_2px_8px_rgba(20,21,23,0.025)] hover:shadow-[0_12px_28px_-8px_rgba(20,21,23,0.08)] hover:-translate-y-0.5 transition-all duration-200 flex flex-col justify-between"
             >
-              <div className="space-y-3">
-                {/* Subtle Meta Header */}
-                <div className="flex items-center justify-between text-[12px] text-[#8A8F98]">
-                  <span className="font-medium text-[#156A54] bg-[#ECF5F2] px-2.5 py-0.5 rounded-full">
-                    {SCENE_LABEL[item.scene]}
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5" />
-                    {slotsText || '周末有空'}
-                  </span>
+              {/* Subtle Atmospheric Top Strip */}
+              <CampusCoverArt
+                scene={item.scene}
+                seed={item.id}
+                campus={item.campus}
+                className="h-[68px] w-full"
+              />
+
+              <div className="p-5 space-y-4 flex-1 flex flex-col justify-between">
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between text-[12px] text-[#7A7F87]">
+                    <span className="font-medium text-[#141517]">
+                      {SCENE_LABEL[item.scene]} · {item.commitment_level}
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <Clock className="w-3.5 h-3.5 text-[#9AA0A6]" />
+                      {slotsText || '周末有空'}
+                    </span>
+                  </div>
+
+                  <h3 className="text-[15.5px] font-semibold text-[#141517] leading-[1.52] group-hover:text-[#156A54] transition-colors">
+                    “{item.headline}”
+                  </h3>
                 </div>
 
-                {/* Human Title */}
-                <h3 className="text-[16px] font-semibold text-[#141517] leading-[1.5] group-hover:text-[#156A54] transition-colors">
-                  {item.headline}
-                </h3>
-
-                {/* Understated Tags */}
-                <div className="flex flex-wrap gap-1.5 pt-0.5">
-                  {item.offer_tags.slice(0, 2).map((t) => (
-                    <span
-                      key={t}
-                      className="px-2.5 py-0.5 rounded-full bg-[#F4F3EF] text-[#4A4E54] text-[12px]"
-                    >
-                      {t}
-                    </span>
-                  ))}
-                  {item.seek_tags.slice(0, 2).map((t) => (
-                    <span
-                      key={t}
-                      className="px-2.5 py-0.5 rounded-full border border-[#E2DFD7] text-[#5F6368] text-[12px]"
-                    >
-                      寻 {t}
-                    </span>
-                  ))}
-                </div>
-              </div>
-
-              {/* Footer Author Strip */}
-              <div className="pt-3.5 border-t border-[#F2F0EA] flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <AvatarPortrait seed={item.id} size="sm" />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[13.5px] font-medium text-[#141517] truncate">
-                        {item.alias}
-                      </span>
-                      {item.verified_bingyan && (
-                        <Check className="w-3.5 h-3.5 text-[#156A54] shrink-0" />
-                      )}
-                    </div>
-                    <div className="text-[12px] text-[#8A8F98] truncate">
-                      {item.major_group} · {item.campus.replace('公寓', '')}
+                {/* Visual Seat Completion Bar (Host + Dashed Open Seat!) */}
+                <div className="pt-3 border-t border-[#F2F0EA] flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <AvatarPortrait seed={item.id} size="sm" />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1">
+                        <span className="text-[13px] font-medium text-[#141517] truncate">
+                          {item.alias}
+                        </span>
+                        {item.verified_bingyan && (
+                          <Check className="w-3.5 h-3.5 text-[#156A54] shrink-0" />
+                        )}
+                      </div>
+                      <div className="text-[11.5px] text-[#8A8F98] truncate">
+                        {item.major_group} · {item.grade}
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <span className="shrink-0 text-[13px] font-medium text-[#5F6368] group-hover:text-[#141517] transition-colors">
-                  查看详情 ›
-                </span>
+                  {/* Interactive Dashed Empty Seat Pill */}
+                  <div className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-dashed border-[#9EC5B8] bg-[#F5FBF8] group-hover:bg-[#156A54] group-hover:border-[#156A54] group-hover:text-white text-[#156A54] text-[12px] font-medium transition-colors">
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>寻 {item.seek_tags[0] || '搭子'}</span>
+                  </div>
+                </div>
               </div>
             </div>
           );
         })}
       </div>
 
-      {/* Clean Luma-style Detail Sheet */}
+      {/* Luma / Partiful Style Event Invite Modal */}
       <AnimatePresence>
         {selected && (
           <motion.div
@@ -232,12 +259,29 @@ export const PlazaGridView: React.FC<PlazaGridViewProps> = ({
               exit={{ opacity: 0, y: 12, scale: 0.98 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-[26px] max-w-lg w-full p-6 sm:p-7 shadow-xl border border-[#E8E6E0] space-y-5"
+              className="bg-white rounded-[28px] max-w-lg w-full overflow-hidden shadow-2xl border border-[#E8E6E0]"
             >
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex items-center gap-3.5">
-                  <AvatarPortrait seed={selected.id} size="lg" />
-                  <div>
+              <div className="relative">
+                <CampusCoverArt
+                  scene={selected.scene}
+                  seed={selected.id}
+                  campus={selected.campus}
+                  className="h-[108px] w-full"
+                />
+                <button
+                  onClick={() => setSelected(null)}
+                  className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-black/30 hover:bg-black/50 text-white flex items-center justify-center backdrop-blur-xs"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="px-6 sm:px-7 pb-6 space-y-4">
+                <div className="flex items-end gap-3.5 -mt-8 relative z-10">
+                  <div className="p-1 bg-white rounded-[20px] shadow-xs">
+                    <AvatarPortrait seed={selected.id} size="lg" className="!rounded-[16px]" />
+                  </div>
+                  <div className="pb-0.5">
                     <div className="flex items-center gap-2">
                       <h3 className="text-[18px] font-bold text-[#141517]">{selected.alias}</h3>
                       {selected.verified_bingyan && (
@@ -246,59 +290,53 @@ export const PlazaGridView: React.FC<PlazaGridViewProps> = ({
                         </span>
                       )}
                     </div>
-                    <p className="text-[13px] text-[#666B73] mt-0.5">
+                    <p className="text-[12.5px] text-[#666B73]">
                       {selected.major_group} · {selected.grade} · {selected.campus.replace('公寓', '')}
                     </p>
                   </div>
                 </div>
-                <button
-                  onClick={() => setSelected(null)}
-                  className="p-1.5 rounded-full text-[#8A8F98] hover:bg-[#F4F3EF]"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
 
-              <blockquote className="font-editorial text-[18px] leading-[1.6] text-[#141517] py-3 border-y border-[#EFECE6]">
-                “{selected.headline}”
-              </blockquote>
+                <blockquote className="font-editorial text-[18px] leading-[1.6] text-[#141517] py-3 border-y border-[#EFECE6]">
+                  “{selected.headline}”
+                </blockquote>
 
-              <div className="space-y-2.5 text-[13.5px]">
-                <div className="flex gap-4">
-                  <span className="text-[#8A8F98] w-16 shrink-0">擅长/提供</span>
-                  <span className="text-[#141517]">{selected.offer_tags.join(' · ')}</span>
+                <div className="space-y-2 text-[13.5px]">
+                  <div className="flex gap-4">
+                    <span className="text-[#8A8F98] w-16 shrink-0">发起人擅长</span>
+                    <span className="text-[#141517]">{selected.offer_tags.join(' · ')}</span>
+                  </div>
+                  <div className="flex gap-4">
+                    <span className="text-[#8A8F98] w-16 shrink-0">空缺席位</span>
+                    <span className="text-[#156A54] font-medium">{selected.seek_tags.join(' · ')}</span>
+                  </div>
+                  <div className="flex gap-4">
+                    <span className="text-[#8A8F98] w-16 shrink-0">相处约定</span>
+                    <span className="text-[#4A4E54]">{selected.boundary_tags.join(' · ')}</span>
+                  </div>
+                  <div className="flex gap-4">
+                    <span className="text-[#8A8F98] w-16 shrink-0">方便时段</span>
+                    <span className="text-[#4A4E54] flex items-center gap-1">
+                      <MapPin className="w-3.5 h-3.5 text-[#8A8F98]" />
+                      {selected.free_slots.map((s) => SLOT_SHORT[s] || s).join('、')}
+                    </span>
+                  </div>
                 </div>
-                <div className="flex gap-4">
-                  <span className="text-[#8A8F98] w-16 shrink-0">正在寻找</span>
-                  <span className="text-[#156A54] font-medium">{selected.seek_tags.join(' · ')}</span>
-                </div>
-                <div className="flex gap-4">
-                  <span className="text-[#8A8F98] w-16 shrink-0">相处边界</span>
-                  <span className="text-[#4A4E54]">{selected.boundary_tags.join(' · ')}</span>
-                </div>
-                <div className="flex gap-4">
-                  <span className="text-[#8A8F98] w-16 shrink-0">空闲时间</span>
-                  <span className="text-[#4A4E54] flex items-center gap-1">
-                    <MapPin className="w-3.5 h-3.5 text-[#8A8F98]" />
-                    {selected.free_slots.map((s) => SLOT_SHORT[s] || s).join('、')}
-                  </span>
-                </div>
-              </div>
 
-              <div className="pt-2 flex items-center gap-3">
-                <button
-                  onClick={() => setSelected(null)}
-                  className="flex-1 h-11 rounded-full border border-[#E2DFD7] text-[14px] font-medium text-[#4A4E54] hover:bg-[#F6F5F2]"
-                >
-                  再看看
-                </button>
-                <button
-                  onClick={() => handleJoin(selected)}
-                  disabled={joining}
-                  className="flex-1 h-11 rounded-full bg-[#141517] hover:bg-[#2A2C30] text-white text-[14px] font-medium transition-colors"
-                >
-                  {joining ? '建立约定中...' : '约这一场（单次轻契约）'}
-                </button>
+                <div className="pt-2 flex items-center gap-3">
+                  <button
+                    onClick={() => setSelected(null)}
+                    className="flex-1 h-11 rounded-full border border-[#E2DFD7] text-[14px] font-medium text-[#4A4E54] hover:bg-[#F6F5F2]"
+                  >
+                    返回广场
+                  </button>
+                  <button
+                    onClick={() => handleJoin(selected)}
+                    disabled={joining}
+                    className="flex-1 h-11 rounded-full bg-[#156A54] hover:bg-[#115744] text-white text-[14px] font-medium transition-colors"
+                  >
+                    {joining ? '加入席位中...' : '认领席位 · 生成单次行程卡'}
+                  </button>
+                </div>
               </div>
             </motion.div>
           </motion.div>

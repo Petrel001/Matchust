@@ -132,6 +132,7 @@ export function App() {
           <CuratedMatchView
             intent={intent}
             onChangeScene={handleSceneChange}
+            onQuickUpdateIntent={(patch) => setIntent((prev) => ({ ...prev, ...patch }))}
             recommendations={recommendations}
             loading={loadingRecs}
             onOpenProfileDrawer={() => setDrawerOpen(true)}

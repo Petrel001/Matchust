@@ -58,9 +58,10 @@ Matchust/
 │   │   ├── components/
 │   │   │   ├── Navbar.tsx               # 极简顶部导航栏
 │   │   │   ├── AvatarPortrait.tsx       # 扁平插画风人物头像组件
-│   │   │   ├── CuratedMatchView.tsx     # 「今日推荐」杂志单卡精读视图
-│   │   │   ├── PlazaGridView.tsx        # 「搭子广场」双列卡片动态视图
-│   │   │   ├── ContractsView.tsx        # 「我的约定」日历式行程卡视图
+│   │   │   ├── CampusCoverArt.tsx       # 华科四场景氛围插画封面组件
+│   │   │   ├── CuratedMatchView.tsx     # 「今日推荐」3D 叠卡精读与空位交互视图
+│   │   │   ├── PlazaGridView.tsx        # 「搭子广场」双列席位卡片动态视图
+│   │   │   ├── ContractsView.tsx        # 「我的约定」实体行程票券视图
 │   │   │   ├── ProfileDrawer.tsx        # 「我的名片」偏好与冰岩账号同步抽屉
 │   │   │   ├── PublishModal.tsx         # 发布找搭子卡片弹窗
 │   │   │   └── AlgorithmLabView.tsx     # 「算法评测」对比实验与全局匹配仿真
