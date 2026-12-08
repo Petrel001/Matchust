@@ -280,20 +280,25 @@ export const ProfileDrawer: React.FC<ProfileDrawerProps> = ({
                 </div>
 
                 {bingyanStatus?.connected ? (
-                  <div className="p-3.5 rounded-2xl bg-[#ECF5F2] flex items-center justify-between gap-3">
-                    <div className="text-[12.5px] text-[#156A54]">
-                      <div className="font-semibold flex items-center gap-1">
+                  <div className="p-3.5 rounded-2xl bg-[#ECF5F2] space-y-2">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="text-[12.5px] text-[#156A54] font-semibold flex items-center gap-1">
                         <Check className="w-3.5 h-3.5" />
-                        已同步 Hustoday 空闲时段与实名徽章
+                        已直连冰岩开放平台
                       </div>
+                      <button
+                        onClick={handleDisconnectBingyan}
+                        disabled={connecting}
+                        className="text-[12px] text-[#5F6368] hover:text-[#141517] shrink-0"
+                      >
+                        断开
+                      </button>
                     </div>
-                    <button
-                      onClick={handleDisconnectBingyan}
-                      disabled={connecting}
-                      className="text-[12px] text-[#5F6368] hover:text-[#141517] shrink-0"
-                    >
-                      断开
-                    </button>
+                    <div className="text-[11.5px] text-[#2A5E4E] leading-relaxed">
+                      空窗时段 {bingyanStatus.free_slots.length} 个 · 已修课程{' '}
+                      {bingyanStatus.completed_courses_count} 门 · 实时羽球 {bingyanStatus.live_badminton_count} 场 ·
+                      1037wiki {bingyanStatus.live_wiki_count} 份
+                    </div>
                   </div>
                 ) : (
                   <div className="space-y-2">

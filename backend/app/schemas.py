@@ -26,10 +26,10 @@ class UserIntent(BaseModel):
     seek_tags: List[str] = Field(default_factory=list)
     boundary_tags: List[str] = Field(default_factory=list)
     campus: CampusZone = CampusZone.yunyuan
-    major_group: str = "计算机 / 软件类"
-    free_slots: List[str] = Field(default_factory=list)  # e.g. ["thu_pm", "fri_eve", "sat_pm"]
-    commitment_level: str = "认真投入"  # 佛系体验 / 适度认真 / 认真投入 / 冲奖爆肝
-    social_style: str = "偏I安静高效"  # 静音免聊 / 偏I安静高效 / 适度交流 / 偏E活跃
+    major_group: str = "计算机学院"
+    free_slots: List[str] = Field(default_factory=list)
+    commitment_level: str = "认真投入"
+    social_style: str = "偏I安静高效"
 
 
 class CandidateProfile(BaseModel):
@@ -54,11 +54,11 @@ class CandidateProfile(BaseModel):
     recent_courses: List[str] = Field(default_factory=list)
     linked_badminton_match_id: Optional[str] = None
     linked_wiki_topic: Optional[str] = None
-    popularity_load: int = 1  # Simulated current concurrent invite load for NSW fairness
+    popularity_load: int = 1
 
 
 class DialogueTurn(BaseModel):
-    speaker: str  # "我的经纪人" | "对方经纪人"
+    speaker: str
     text: str
 
 
@@ -78,7 +78,7 @@ class MatchRecommendation(BaseModel):
     harmony_score: float
     nsw_adjusted_score: float
     baseline_cosine: float
-    relation_type: str  # 异质技能互补 / 同频水平对等 / 老带新适配 / 轻量兴趣同好 / 存在预期冲突
+    relation_type: str
     latency_ms: float
     common_slots: List[str]
     recommended_slot_label: str
@@ -111,6 +111,26 @@ class ParseIntentResponse(BaseModel):
     extracted_summary: str
 
 
+class ChatMessage(BaseModel):
+    id: str
+    sender: str  # "me" | "partner" | "system"
+    content: str
+    created_at: str
+
+
+class SendMessageRequest(BaseModel):
+    content: str
+
+
+class CheckInRequest(BaseModel):
+    pass_pin: str
+
+
+class FeedbackRequest(BaseModel):
+    rating: int = Field(default=5, ge=1, le=5)
+    tags: List[str] = Field(default_factory=list)  # e.g. ["准时不鸽", "边界舒服", "高效合拍"]
+
+
 class CreateContractRequest(BaseModel):
     candidate_id: str
     user_intent: UserIntent
@@ -118,12 +138,14 @@ class CreateContractRequest(BaseModel):
     midpoint_location: str
     overall_score: float
     relation_type: str
+    initial_message: str = ""
     linked_resource: Optional[LinkedResource] = None
 
 
 class ContractTicket(BaseModel):
     id: str
     ticket_code: str
+    candidate_id: str = ""
     scene: SceneType
     partner_alias: str
     partner_avatar_color: str
@@ -136,7 +158,7 @@ class ContractTicket(BaseModel):
     relation_type: str
     boundary_agreements: List[str]
     icebreaker: str
-    status: str  # "confirmed" | "archived"
+    status: str  # "pending" | "confirmed" | "checked_in" | "archived"
     created_at: str
     auto_archive_hint: str
     push_scheduled: bool = False
@@ -144,6 +166,11 @@ class ContractTicket(BaseModel):
     push_preview: Optional[str] = None
     badminton_applied: bool = False
     linked_resource: Optional[LinkedResource] = None
+    checked_in: bool = False
+    checked_in_at: Optional[str] = None
+    feedback_tags: List[str] = Field(default_factory=list)
+    feedback_rating: Optional[int] = None
+    messages: List[ChatMessage] = Field(default_factory=list)
 
 
 class ComparePairRequest(BaseModel):
@@ -216,7 +243,7 @@ class CreatePostRequest(BaseModel):
     alias: str = "东校区寻找搭子的同学"
     scene: SceneType = SceneType.team
     campus: CampusZone = CampusZone.yunyuan
-    major_group: str = "计算机 / 软件类"
+    major_group: str = "计算机学院"
     grade: str = "大三"
     headline: str
     offer_tags: List[str] = Field(default_factory=list)
@@ -227,6 +254,11 @@ class CreatePostRequest(BaseModel):
     social_style: str = "偏I安静高效"
 
 
+class CreatePostResponse(BaseModel):
+    post: CandidateProfile
+    instant_matches: List[MatchRecommendation] = Field(default_factory=list)
+
+
 class BingyanStatusResponse(BaseModel):
     connected: bool
     mode: str  # "live" | "sandbox"
@@ -234,5 +266,7 @@ class BingyanStatusResponse(BaseModel):
     free_slots: List[str] = Field(default_factory=list)
     free_slots_note: str = ""
     completed_courses_count: int = 0
+    completed_courses_sample: List[str] = Field(default_factory=list)
     live_badminton_count: int = 0
+    live_wiki_count: int = 0
     error: Optional[str] = None

@@ -525,6 +525,7 @@ def recommend_candidates(
     intent: UserIntent,
     candidates: List[CandidateProfile],
     live_badminton: Optional[List[LinkedResource]] = None,
+    live_wiki: Optional[List[LinkedResource]] = None,
 ) -> Tuple[Dict[str, int | float | str], List[MatchRecommendation]]:
     t_start = time.perf_counter()
     scene_pool = [c for c in candidates if c.scene == intent.scene]
@@ -582,8 +583,11 @@ def recommend_candidates(
                 linked_res = live_badminton[0]
             elif cand.linked_badminton_match_id in SANDBOX_BADMINTON_MATCHES:
                 linked_res = SANDBOX_BADMINTON_MATCHES[cand.linked_badminton_match_id]
-        elif intent.scene == SceneType.study and cand.linked_wiki_topic in SANDBOX_WIKI_PACKS:
-            linked_res = SANDBOX_WIKI_PACKS[cand.linked_wiki_topic]
+        elif intent.scene == SceneType.study:
+            if live_wiki:
+                linked_res = live_wiki[0]
+            elif cand.linked_wiki_topic in SANDBOX_WIKI_PACKS:
+                linked_res = SANDBOX_WIKI_PACKS[cand.linked_wiki_topic]
 
         dialogue = _build_agent_dialogue(intent, cand, slot_label, midpoint, sc["relation_type"])
 

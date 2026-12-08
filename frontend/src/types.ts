@@ -99,9 +99,17 @@ export interface ParseIntentResponse {
   extracted_summary: string;
 }
 
+export interface ChatMessage {
+  id: string;
+  sender: 'me' | 'partner' | 'system';
+  content: string;
+  created_at: string;
+}
+
 export interface ContractTicket {
   id: string;
   ticket_code: string;
+  candidate_id: string;
   scene: SceneType;
   partner_alias: string;
   partner_avatar_color: string;
@@ -114,7 +122,7 @@ export interface ContractTicket {
   relation_type: string;
   boundary_agreements: string[];
   icebreaker: string;
-  status: 'confirmed' | 'archived';
+  status: 'pending' | 'confirmed' | 'checked_in' | 'archived';
   created_at: string;
   auto_archive_hint: string;
   push_scheduled: boolean;
@@ -122,6 +130,16 @@ export interface ContractTicket {
   push_preview: string | null;
   badminton_applied: boolean;
   linked_resource: LinkedResource | null;
+  checked_in: boolean;
+  checked_in_at: string | null;
+  feedback_tags: string[];
+  feedback_rating: number | null;
+  messages: ChatMessage[];
+}
+
+export interface CreatePostResponse {
+  post: CandidateProfile;
+  instant_matches: MatchRecommendation[];
 }
 
 export interface ComparePairResponse {
@@ -173,6 +191,8 @@ export interface BingyanStatusResponse {
   free_slots: string[];
   free_slots_note: string;
   completed_courses_count: number;
+  completed_courses_sample: string[];
   live_badminton_count: number;
+  live_wiki_count: number;
   error: string | null;
 }

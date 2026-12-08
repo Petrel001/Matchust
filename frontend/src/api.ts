@@ -1,7 +1,10 @@
 import type {
   BingyanStatusResponse,
+  CampusZone,
+  CandidateProfile,
   ComparePairResponse,
   ContractTicket,
+  CreatePostResponse,
   LinkedResource,
   ParseIntentResponse,
   PlazaSimResponse,
@@ -16,19 +19,25 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
     ...options,
   });
   if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`HTTP ${res.status}: ${text}`);
+    let detail = await res.text();
+    try {
+      const parsed = JSON.parse(detail);
+      if (parsed.detail) detail = String(parsed.detail);
+    } catch {
+      // keep raw text
+    }
+    throw new Error(detail || `HTTP ${res.status}`);
   }
   return res.json() as Promise<T>;
 }
 
 export const api = {
-  getPlaza: () => request< import('./types').CandidateProfile[] >('/api/plaza'),
+  getPlaza: () => request<CandidateProfile[]>('/api/plaza'),
 
   createPlazaPost: (payload: {
     alias: string;
     scene: SceneType;
-    campus: import('./types').CampusZone;
+    campus: CampusZone;
     major_group: string;
     grade: string;
     headline: string;
@@ -39,7 +48,7 @@ export const api = {
     commitment_level?: string;
     social_style?: string;
   }) =>
-    request< import('./types').CandidateProfile >('/api/plaza', {
+    request<CreatePostResponse>('/api/plaza', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -65,11 +74,30 @@ export const api = {
     midpoint_location: string;
     overall_score: number;
     relation_type: string;
+    initial_message?: string;
     linked_resource: LinkedResource | null;
   }) =>
     request<ContractTicket>('/api/contracts', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+
+  sendMessage: (contractId: string, content: string) =>
+    request<ContractTicket>(`/api/contracts/${contractId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ content }),
+    }),
+
+  checkInContract: (contractId: string, pass_pin: string) =>
+    request<ContractTicket>(`/api/contracts/${contractId}/checkin`, {
+      method: 'POST',
+      body: JSON.stringify({ pass_pin }),
+    }),
+
+  submitFeedback: (contractId: string, rating: number, tags: string[]) =>
+    request<ContractTicket>(`/api/contracts/${contractId}/feedback`, {
+      method: 'POST',
+      body: JSON.stringify({ rating, tags }),
     }),
 
   schedulePush: (contractId: string) =>

@@ -31,6 +31,12 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
+# Local SQLite database
+*.db
+*.sqlite
+*.sqlite3
+backend/matchust.db
+
 # Environment & Secrets
 .env
 .env.*

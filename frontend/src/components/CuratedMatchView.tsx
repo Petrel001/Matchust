@@ -38,7 +38,7 @@ interface CuratedMatchViewProps {
   loading: boolean;
   onOpenProfileDrawer: () => void;
   onContractCreated: (ticket: ContractTicket) => void;
-  onGoToContracts: () => void;
+  onGoToContracts: (contractId?: string) => void;
 }
 
 const SCENE_TABS: { id: SceneType; label: string; sub: string }[] = [
@@ -193,6 +193,7 @@ export const CuratedMatchView: React.FC<CuratedMatchViewProps> = ({
         midpoint_location: current.midpoint_location,
         overall_score: current.overall_score,
         relation_type: current.relation_type,
+        initial_message: customNote,
         linked_resource: current.linked_resource,
       });
       onContractCreated(ticket);
@@ -293,12 +294,13 @@ export const CuratedMatchView: React.FC<CuratedMatchViewProps> = ({
             <div className="flex items-center gap-2">
               <button
                 onClick={() => {
+                  const cid = mintedTicket.id;
                   setMintedTicket(null);
-                  onGoToContracts();
+                  onGoToContracts(cid);
                 }}
-                className="px-3 py-1 rounded-full bg-white text-[#141517] text-[12.5px] font-semibold hover:bg-[#F4F3EF] transition-colors"
+                className="px-3.5 py-1.5 rounded-full bg-white text-[#141517] text-[12.5px] font-semibold hover:bg-[#F4F3EF] transition-colors"
               >
-                开启 Hustoday 提醒 →
+                进入临时沟通与提醒 →
               </button>
               <button
                 onClick={() => setMintedTicket(null)}
@@ -382,7 +384,7 @@ export const CuratedMatchView: React.FC<CuratedMatchViewProps> = ({
                         scene={current.candidate.scene}
                         seed={current.candidate.id}
                         campus={current.candidate.campus}
-                        className="h-[104px] w-full"
+                        className="h-[132px] w-full"
                       />
 
                       {/* Frosted Glass Affinity Pill on Top-Right */}
@@ -630,13 +632,13 @@ export const CuratedMatchView: React.FC<CuratedMatchViewProps> = ({
                 </AnimatePresence>
               </div>
 
-              {/* Tactile Floating Control Dock + Undo + Micro-Gesture Hint */}
-              <div className="sticky bottom-4 z-20 space-y-1.5 pt-1">
+              {/* Tactile Control Dock + Undo + Micro-Gesture Hint (Clean normal flow, zero text overlap) */}
+              <div className="space-y-2 pt-2">
                 <div className="flex items-center justify-center gap-3">
                   <button
                     onClick={handleUndo}
                     disabled={history.length === 0}
-                    className="w-10 h-10 rounded-full bg-white/95 backdrop-blur-md border border-[#E2DFD7] hover:border-[#B8B4AA] text-[#666B73] hover:text-[#141517] flex items-center justify-center shadow-[0_4px_14px_rgba(20,21,23,0.08)] transition-all disabled:opacity-35 disabled:pointer-events-none"
+                    className="w-10 h-10 rounded-full bg-white border border-[#E2DFD7] hover:border-[#B8B4AA] text-[#666B73] hover:text-[#141517] flex items-center justify-center shadow-[0_3px_10px_rgba(20,21,23,0.06)] transition-all disabled:opacity-35 disabled:pointer-events-none"
                     title="撤回上一位 (快捷键 Z)"
                   >
                     <RotateCcw className="w-4 h-4" />
@@ -644,7 +646,7 @@ export const CuratedMatchView: React.FC<CuratedMatchViewProps> = ({
 
                   <button
                     onClick={handleSkip}
-                    className="w-11 h-11 rounded-full bg-white/95 backdrop-blur-md border border-[#DFDCD3] hover:border-[#141517] text-[#5F6368] hover:text-[#141517] flex items-center justify-center shadow-[0_4px_14px_rgba(20,21,23,0.08)] transition-all active:scale-95"
+                    className="w-11 h-11 rounded-full bg-white border border-[#DFDCD3] hover:border-[#141517] text-[#5F6368] hover:text-[#141517] flex items-center justify-center shadow-[0_3px_10px_rgba(20,21,23,0.06)] transition-all active:scale-95"
                     title="跳过 (快捷键 ← 或向左拖拽卡片)"
                   >
                     <X className="w-5 h-5" />
@@ -652,7 +654,7 @@ export const CuratedMatchView: React.FC<CuratedMatchViewProps> = ({
 
                   <button
                     onClick={() => openContextualInvite()}
-                    className="h-11 px-7 rounded-full bg-[#141517] hover:bg-[#27292D] text-white text-[14px] font-medium shadow-[0_6px_20px_rgba(20,21,23,0.2)] transition-all active:scale-[0.98] flex items-center gap-2"
+                    className="h-11 px-7 rounded-full bg-[#141517] hover:bg-[#27292D] text-white text-[14px] font-medium shadow-[0_6px_18px_rgba(20,21,23,0.16)] transition-all active:scale-[0.98] flex items-center gap-2"
                   >
                     <span>打个招呼，约这一局</span>
                   </button>

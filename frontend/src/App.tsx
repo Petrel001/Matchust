@@ -17,7 +17,10 @@ import type {
 
 const SCENE_DEFAULTS: Record<
   SceneType,
-  Pick<UserIntent, 'raw_query' | 'offer_tags' | 'seek_tags' | 'boundary_tags' | 'commitment_level' | 'social_style'>
+  Pick<
+    UserIntent,
+    'raw_query' | 'offer_tags' | 'seek_tags' | 'boundary_tags' | 'commitment_level' | 'social_style'
+  >
 > = {
   team: {
     raw_query: '负责后端 Python 与模型算法，想找前端或 UI 设计队友一起参加比赛，节奏高效不拖延',
@@ -56,6 +59,7 @@ const SCENE_DEFAULTS: Record<
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('curated');
   const [contracts, setContracts] = useState<ContractTicket[]>([]);
+  const [selectedContractId, setSelectedContractId] = useState<string | null>(null);
   const [bingyanStatus, setBingyanStatus] = useState<BingyanStatusResponse | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
@@ -85,12 +89,15 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    api.bingyanStatus().then((st) => {
-      setBingyanStatus(st);
-      if (st.free_slots.length > 0) {
-        setIntent((prev) => ({ ...prev, free_slots: st.free_slots }));
-      }
-    }).catch(console.error);
+    api
+      .bingyanStatus()
+      .then((st) => {
+        setBingyanStatus(st);
+        if (st.free_slots.length > 0) {
+          setIntent((prev) => ({ ...prev, free_slots: st.free_slots }));
+        }
+      })
+      .catch(console.error);
     api.getContracts().then(setContracts).catch(console.error);
   }, []);
 
@@ -108,13 +115,20 @@ export function App() {
 
   const handleContractCreated = (ticket: ContractTicket) => {
     setContracts((prev) => [ticket, ...prev]);
+    setSelectedContractId(ticket.id);
   };
 
   const handleUpdateContract = (updated: ContractTicket) => {
     setContracts((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    if (updated.status === 'archived') {
+      // Refresh pool so updated reliability_score propagates back immediately!
+      setPlazaRefreshKey((k) => k + 1);
+    }
   };
 
-  const activeContractsCount = contracts.filter((c) => c.status === 'confirmed').length;
+  const activeContractsCount = contracts.filter(
+    (c) => c.status === 'confirmed' || c.status === 'checked_in',
+  ).length;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F6F5F2] text-[#141517]">
@@ -137,7 +151,10 @@ export function App() {
             loading={loadingRecs}
             onOpenProfileDrawer={() => setDrawerOpen(true)}
             onContractCreated={handleContractCreated}
-            onGoToContracts={() => setActiveTab('contracts')}
+            onGoToContracts={(cid) => {
+              if (cid) setSelectedContractId(cid);
+              setActiveTab('contracts');
+            }}
           />
         )}
 
@@ -154,6 +171,7 @@ export function App() {
         {activeTab === 'contracts' && (
           <ContractsView
             contracts={contracts}
+            selectedContractId={selectedContractId}
             onUpdateContract={handleUpdateContract}
             onGoDiscover={() => setActiveTab('curated')}
           />
@@ -181,9 +199,13 @@ export function App() {
         onClose={() => setPublishOpen(false)}
         defaultCampus={intent.campus}
         defaultFreeSlots={intent.free_slots}
+        userIntent={intent}
         onPublished={() => {
           setPlazaRefreshKey((k) => k + 1);
-          setActiveTab('plaza');
+        }}
+        onInstantContract={(ticket) => {
+          handleContractCreated(ticket);
+          setActiveTab('contracts');
         }}
       />
     </div>

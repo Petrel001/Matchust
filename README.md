@@ -25,10 +25,10 @@
 
 ### 核心亮点
 
-1. **克制、无社交包袱的产品体验**
-   - **今日推荐**：采用单卡居中杂志排版（问答引文、手绘人物头像、华科实名学籍徽章），避免表单与仪表盘堆砌。
-   - **搭子广场**：双列实时动态卡片流，支持按场景筛选与一键发布个人找搭子卡片。
-   - **单次轻约定（一事一约 · 事完即散）**：无需一上来交换私人微信背负社交债务；双方确认后生成日历式行程卡，活动结束后自动完结归档。
+1. **克制、无社交包袱的全链路体验**
+   - **今日推荐**：杂志风单卡精读排版（定制水粉风校园场景插画与人物肖像、问答引文、华科实名学籍徽章），支持 3D 拖拽切换与空位认领。
+   - **搭子广场**：双列实时动态卡片流，支持按场景筛选；点击发布（`+ 发需求`）写入本地 SQLite 后，**立即返回 Top-3 互惠候选人并支持一步成局**。
+   - **单次轻约定闭环（双向成局 → 临时沟通 → 暗号签到 → 靠谱归档）**：无需一上来交换私人微信背负社交债务；成局后生成带 `#XXXX` 碰面暗号的实体票券，内置阅后归档的轻聊天、Hustoday 锁屏定时推送、线下暗号核验签到及事后靠谱度评价（评价后自动归档并更新信誉池）。
 
 2. **双向互惠配对小模型（`Matchust-SLM`）+ 纳什公平分配（`NSW`）**
    - **打破对称向量检索局限**：传统双塔余弦相似度 $\cos(e_A, e_B)$ 往往会误推“两个纯后端互撞”，而漏召回“后端寻 UI 设计 vs UI 设计寻后端”的互补搭档。Matchust 显式构建非对称槽位 `[OFFER]` / `[SEEK]` / `[BOUNDARY]`，解耦评估 $P(A \to B)$、$P(B \to A)$ 与相处边界融洽度。
@@ -44,26 +44,30 @@
 Matchust/
 ├── backend/
 │   ├── app/
-│   │   ├── main.py                      # FastAPI 服务入口与 REST API 路由
+│   │   ├── main.py                      # FastAPI 服务入口与全链路 REST API 路由
+│   │   ├── db.py                        # SQLite 持久化层（候选人、轻约定与临时消息）
+│   │   ├── llm_client.py                # 临时沟通搭子回复引擎（支持外部 LLM 与场景规则兜底）
 │   │   ├── schemas.py                   # Pydantic 请求与响应数据模型
 │   │   ├── data/hust_sandbox.py         # 华科四场景沙盒池与跨校区折中地点规则
 │   │   ├── integrations/bingyan_client.py # 冰岩开放平台异步客户端与零知识课表转换
 │   │   └── matcher/slm_engine.py        # 双向互惠评分引擎、NSW 公平分配与广场仿真
 │   ├── training/
+│   │   ├── generate_synthetic_data.py   # Teacher Multi-Agent 预期对齐数据蒸馏脚本
 │   │   └── train_match_slm.py           # 基于 BAAI/bge-reranker-v2-m3 的多头双向微调脚本
 │   ├── .env.example                     # 环境变量配置模板
 │   └── requirements.txt                 # Python 后端依赖
 ├── frontend/
+│   ├── public/art/                      # 定制水粉风校园场景封面与学生插画肖像
 │   ├── src/
 │   │   ├── components/
 │   │   │   ├── Navbar.tsx               # 极简顶部导航栏
-│   │   │   ├── AvatarPortrait.tsx       # 扁平插画风人物头像组件
-│   │   │   ├── CampusCoverArt.tsx       # 华科四场景氛围插画封面组件
+│   │   │   ├── AvatarPortrait.tsx       # 定制手绘人物头像组件
+│   │   │   ├── CampusCoverArt.tsx       # 华科四场景水粉封面与暗角叠层组件
 │   │   │   ├── CuratedMatchView.tsx     # 「今日推荐」3D 叠卡精读与空位交互视图
 │   │   │   ├── PlazaGridView.tsx        # 「搭子广场」双列席位卡片动态视图
-│   │   │   ├── ContractsView.tsx        # 「我的约定」实体行程票券视图
+│   │   │   ├── ContractsView.tsx        # 「我的约定」全生命周期票券（沟通/签到/评价/归档）
 │   │   │   ├── ProfileDrawer.tsx        # 「我的名片」偏好与冰岩账号同步抽屉
-│   │   │   ├── PublishModal.tsx         # 发布找搭子卡片弹窗
+│   │   │   ├── PublishModal.tsx         # 发布搭子需求并即刻展示 Top-3 推荐弹窗
 │   │   │   └── AlgorithmLabView.tsx     # 「算法评测」对比实验与全局匹配仿真
 │   │   ├── api.ts                       # 前端接口请求封装
 │   │   ├── types.ts                     # TypeScript 类型定义
@@ -105,12 +109,13 @@ npm run dev
 
 打开 `http://127.0.0.1:5173` 即可使用（内置华科沙盒数据开箱即用；在右上角「我的名片」中填入 [open.bingyan.net/keys](https://open.bingyan.net/keys) 创建的 API Key 即可切换为真实课表与手机推送）。
 
-### 离线小模型微调（GPU 环境）
+### 离线数据合成与小模型微调（GPU 环境）
 
-[`backend/training/train_match_slm.py`](backend/training/train_match_slm.py) 提供了在 `BAAI/bge-reranker-v2-m3` 基座上微调多头双向交叉编码器的 PyTorch 训练脚手架：
+[`backend/training/generate_synthetic_data.py`](backend/training/generate_synthetic_data.py) 用于调用兼容 OpenAI 格式的 Teacher LLM 批量合成预期对齐样本，[`backend/training/train_match_slm.py`](backend/training/train_match_slm.py) 则在 `BAAI/bge-reranker-v2-m3` 基座上微调多头双向交叉编码器：
 
 ```bash
 cd backend/training
+python generate_synthetic_data.py --num_pairs 2000 --concurrency 16 --output ./HUST-CoMatch-8K.jsonl
 pip install torch transformers datasets accelerate
 python train_match_slm.py --data_path ./HUST-CoMatch-8K.jsonl --output_dir ./checkpoints/matchust-slm
 ```
@@ -130,10 +135,10 @@ python train_match_slm.py --data_path ./HUST-CoMatch-8K.jsonl --output_dir ./che
 
 ### Key Highlights
 
-1. **Calm, Consumer-Grade Experience Without Social Debt**
-   - **Curated Daily Feed (`今日推荐`)**: Editorial single-card layout inspired by Hinge and Luma, featuring illustrated portraits, campus verification badges, and concise prompts instead of cluttered dashboards.
-   - **Open Plaza (`搭子广场`)**: Clean two-column activity grid to browse and publish buddy requests in seconds.
-   - **One-Off Light Contracts (`我的约定`)**: Calendar-style meetup tickets that avoid awkward early private-contact sharing and automatically archive after the activity ends.
+1. **Calm, End-to-End Experience Without Social Debt**
+   - **Curated Daily Feed (`今日推荐`)**: Editorial single-card layout inspired by Hinge and Luma, pairing bespoke gouache campus cover art and illustrated student portraits with 3D swipeable cards and seat claiming.
+   - **Open Plaza (`搭子广场`)**: Clean two-column activity grid; posting a new buddy request (`+ 发需求`) persists to SQLite and **instantly surfaces Top-3 reciprocal matches** ready to confirm in one click.
+   - **Full Contract Lifecycle (`我的约定`)**: End-to-end physical pass flow (`Match → Ephemeral Chat → #XXXX Check-in → Reliability Rating & Archive`) with Hustoday lock-screen reminders and zero premature personal contact sharing.
 
 2. **Reciprocal Small Language Model (`Matchust-SLM`) + Nash Social Welfare (`NSW`)**
    - **Beyond Symmetric Cosine Similarity**: Standard bi-encoder embeddings $\cos(e_A, e_B)$ frequently misfire on complementary requests (e.g., matching *Backend seeking UI* with another *Backend seeking UI*, while missing *UI seeking Backend*). Matchust serializes asymmetric `[OFFER]`, `[SEEK]`, and `[BOUNDARY]` slots to model $P(A \to B)$, $P(B \to A)$, and collaboration harmony independently.
@@ -149,18 +154,22 @@ python train_match_slm.py --data_path ./HUST-CoMatch-8K.jsonl --output_dir ./che
 Matchust/
 ├── backend/
 │   ├── app/
-│   │   ├── main.py                      # FastAPI entry point & REST routes
+│   │   ├── main.py                      # FastAPI entry point & full-loop REST routes
+│   │   ├── db.py                        # SQLite persistence (candidates, contracts, chat messages)
+│   │   ├── llm_client.py                # Ephemeral chat partner responder (LLM + HUST fallbacks)
 │   │   ├── schemas.py                   # Pydantic request/response models
 │   │   ├── data/hust_sandbox.py         # HUST 4-scene sandbox pool & campus midpoints
 │   │   ├── integrations/bingyan_client.py # Async Bingyan Open Platform client & ZK bitmask
 │   │   └── matcher/slm_engine.py        # Bilateral scorer, NSW allocation & plaza simulator
 │   ├── training/
+│   │   ├── generate_synthetic_data.py   # Multi-agent Teacher LLM distillation data generator
 │   │   └── train_match_slm.py           # Multi-head cross-encoder fine-tuning script (PyTorch)
 │   ├── .env.example                     # Environment configuration template
 │   └── requirements.txt                 # Backend Python dependencies
 ├── frontend/
+│   ├── public/art/                      # Bespoke gouache campus scene covers & student portraits
 │   ├── src/
-│   │   ├── components/                  # Editorial UI views, profile drawer & algorithm lab
+│   │   ├── components/                  # Editorial cards, full-loop pass wallet & algorithm lab
 │   │   ├── api.ts                       # Typed API client
 │   │   ├── types.ts                     # TypeScript definitions
 │   │   ├── App.tsx                      # Root application state
@@ -201,12 +210,13 @@ npm run dev
 
 Visit `http://127.0.0.1:5173`. The app runs out of the box in sandbox mode; click **我的名片 (My Card)** in the top-right corner and paste an API key from [open.bingyan.net/keys](https://open.bingyan.net/keys) to sync your live HUST schedule and phone push notifications.
 
-### Offline SLM Fine-Tuning (GPU)
+### Offline Data Synthesis & SLM Fine-Tuning (GPU)
 
-[`backend/training/train_match_slm.py`](backend/training/train_match_slm.py) trains a multi-head reciprocal cross-encoder on `BAAI/bge-reranker-v2-m3` to jointly predict $P(A \to B)$, $P(B \to A)$, boundary harmony, and relation types:
+[`backend/training/generate_synthetic_data.py`](backend/training/generate_synthetic_data.py) calls an OpenAI-compatible Teacher LLM to synthesize expectation-alignment samples, and [`backend/training/train_match_slm.py`](backend/training/train_match_slm.py) fine-tunes a multi-head reciprocal cross-encoder on `BAAI/bge-reranker-v2-m3`:
 
 ```bash
 cd backend/training
+python generate_synthetic_data.py --num_pairs 2000 --concurrency 16 --output ./HUST-CoMatch-8K.jsonl
 pip install torch transformers datasets accelerate
 python train_match_slm.py --data_path ./HUST-CoMatch-8K.jsonl --output_dir ./checkpoints/matchust-slm
 ```
@@ -215,6 +225,7 @@ python train_match_slm.py --data_path ./HUST-CoMatch-8K.jsonl --output_dir ./che
 
 ## Roadmap
 
-- [ ] Generate the `HUST-CoMatch-8K` multi-agent distillation dataset and plug trained `Matchust-SLM` checkpoints into production inference
-- [ ] Add persistent storage (SQLite / PostgreSQL) and Bingyan OAuth multi-user sessions
-- [ ] Refine mobile gestures, responsive polish, and visual assets
+- [x] Full end-to-end closed loop (`Match → Ephemeral Chat → #XXXX Check-in → Reliability Archive`) with SQLite persistence
+- [x] Bespoke gouache campus art assets (`frontend/public/art/`) and instant Top-3 matching upon posting
+- [ ] Generate the full `HUST-CoMatch-8K` distillation dataset and plug trained `Matchust-SLM` checkpoints into production inference
+- [ ] Add multi-user Bingyan OAuth sessions for live concurrent Hackathon closing-demo matching

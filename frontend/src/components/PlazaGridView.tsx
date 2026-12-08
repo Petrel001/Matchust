@@ -107,6 +107,7 @@ export const PlazaGridView: React.FC<PlazaGridViewProps> = ({
         midpoint_location: defaultLoc[cand.scene],
         overall_score: 0.92,
         relation_type: SCENE_LABEL[cand.scene],
+        initial_message: `在搭子广场看到你发的「${cand.headline.slice(0, 20)}...」，时间刚好合适，我来认领这个空位！`,
         linked_resource: null,
       });
       onContractCreated(ticket);
@@ -192,7 +193,8 @@ export const PlazaGridView: React.FC<PlazaGridViewProps> = ({
                 scene={item.scene}
                 seed={item.id}
                 campus={item.campus}
-                className="h-[68px] w-full"
+                compact
+                className="h-[92px] w-full"
               />
 
               <div className="p-5 space-y-4 flex-1 flex flex-col justify-between">
