@@ -1,0 +1,1 @@
+# Bingyan Open Platform integration
