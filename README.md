@@ -23,6 +23,12 @@
 - **期末自习**：同科图书馆互助监督（强调 I/E 社交边界对齐，联动 `1037wiki` 历年真题资料）
 - **日常轻搭**：拼饭 AA、周末徒步、校园同好交流（强调一事一约、事完即散）
 
+### 快速体验多人协作
+
+1. 在「我的名片」注册。换设备时，在原设备的「跨设备登录与管理」生成一次性登录码，新设备从「已有名片？登录旧账号」输入。登录码有效期为 5 分钟。保留至少一台已登录设备。
+2. 在「多人组队」建立 2 至 12 人的队伍，填写目标和分工。用另一张名片申请加入，队长同意后即可群聊。暂停招募期间保留已有成员和申请。
+3. 点击顶栏铃铛查看入队申请、审核结果、群消息、约定和私聊。点击通知进入对应队伍或约定。队内讨论显示最近 100 条，通知中心显示最近 40 条。
+
 ### 核心亮点
 
 1. **克制、无社交包袱的全链路体验**
@@ -37,7 +43,7 @@
 
 3. **冰岩开放平台（`open.bingyan.net`）深度融合与零隐私课表**
    - **零知识空闲掩码**：调用 `GET /v1/schedule/days` 后仅在内存中即时提取 `7 × 3` 二进制空闲时段掩码，**原始课程名称、教师与上课教室即刻丢弃，绝不落盘或对外展示**。
-   - **校园生态闭环**：支持核验华科学籍资料（`/v1/me`）、同报冰岩羽球场次（`/v1/badminton/matches/{id}/apply`）、关联 `1037wiki` 复习包，以及直接写入 **Hustoday 手机锁屏定时防鸽提醒**（`/v1/me/notifications`）。
+   - **校园服务**支持本人资料、课表、个人羽球报名、1037wiki 和 Hustoday 提醒。详见[冰岩开放平台接入调研](docs/BINGYAN.md)。
 
 ### 目录结构
 
@@ -154,7 +160,7 @@ python train_match_slm.py --data_path ./HUST-CoMatch-8K.jsonl --output_dir ./che
 
 3. **Deep Integration with Bingyan Open Platform (`open.bingyan.net`)**
    - **Zero-Knowledge Schedule Mask**: Fetches `/v1/schedule/days` and immediately converts schedules in memory into a `7 × 3` binary availability bitmask—**course names and classroom locations are discarded immediately and never stored or shared**.
-   - **Real Campus Execution Loop**: Verifies student campus/major (`/v1/me`), supports co-applying to real campus badminton matches (`/v1/badminton/matches/{id}/apply`), attaches `1037wiki` study materials, and schedules native Hustoday lock-screen reminders (`/v1/me/notifications`).
+   - **Campus integrations** include personal calendar sync, 1037wiki search, individual badminton applications and reminders. See [Bingyan integration notes](docs/BINGYAN.md).
 
 ### Repository Structure
 
@@ -236,11 +242,12 @@ python train_match_slm.py --data_path ./HUST-CoMatch-8K.jsonl --output_dir ./che
 - [x] Full end-to-end closed loop (`Match → Ephemeral Chat → #XXXX Check-in → Reliability Archive`) with SQLite persistence
 - [x] Code-generated character avatars (`frontend/src/lib/avatar.ts`), single-card recommendations and instant Top-3 matching upon posting
 - [ ] Generate the full `HUST-CoMatch-8K` distillation dataset and plug trained `Matchust-SLM` checkpoints into production inference
-- [ ] Add multi-user Bingyan OAuth sessions for live concurrent Hackathon closing-demo matching
+- [x] Pair devices with a single-use code, manage competition teams and deliver live inbox updates
+- [ ] Evaluate official website SSO when stable account identifiers and third-party client enrollment are documented
 
 ## 演示范围 / Demo scope
 
-在两个独立浏览器配置中分别注册名片。一方在广场发布需求，另一方打开帖子并发送邀请。发布者在「我的约定」接受后，双方即可聊天和签到，由邀请人评价归档。页面可见时，约定页每 5 秒刷新，其他页面每 30 秒刷新。访客共用演示行程，旧数据保留在访客区。冰岩连接按名片隔离，凭据仅保存在单个服务进程内，重启后需重新连接。发帖时仅公开主动勾选的空档。真人约定暂不提供冰岩推送和代报名。
+在两个独立浏览器配置中分别注册名片。一方在广场发布需求，另一方打开帖子并发送邀请。发布者在「我的约定」接受后，双方即可聊天和签到，由邀请人评价归档。已登录设备通过 SSE 同步未读通知和会话变化。访客共用演示行程，旧数据保留在访客区。冰岩连接按名片隔离，凭据仅保存在单个服务进程内，重启后需重新连接。发帖时仅公开主动勾选的空档。真人约定暂不提供冰岩推送和代报名。
 
 演示聊天默认本地生成回复。只有显式设置 `MATCHUST_REMOTE_DEMO_CHAT=1` 并配置模型服务时，才会把演示聊天内容发送给该服务。真人对话不调用模型。
 

@@ -185,7 +185,7 @@ async def checkin_contract(contract_id: str, req: CheckInRequest, owner: Owner) 
         content=f"已于 {now_hhmm} 使用碰面暗号完成签到。",
         created_at=now_hhmm,
     )
-    db.check_in_contract(contract_id, message)
+    db.check_in_contract(contract_id, message, ticket.direction != "incoming")
     fresh = visible_ticket(contract_id, owner)
     if fresh.status != "checked_in":
         raise HTTPException(status_code=409, detail="此约定当前无法签到")
@@ -229,8 +229,8 @@ async def schedule_contract_push(contract_id: str, owner: Owner) -> Dict:
         return {"ok": True, "notification_id": ticket.push_notification_id, "message": ticket.push_preview, "ticket": ticket}
 
     ok, nid, msg = await connection(owner).schedule_push_notification(
-        title=f"Matchust 赴约提醒 · 暗号 #{ticket.ticket_code[-4:]}",
-        content=f"你与「{ticket.partner_alias}」的局将于 {ticket.slot_label} 在 {ticket.location} 开始，准时不鸽！",
+        title="Matchust 赴约提醒",
+        content="你有一场待赴的约定，请打开 Matchust 查看时间和地点。",
         delay_minutes=1,
     )
     if not db.update_contract_push(contract_id, ok, nid, msg):
@@ -259,7 +259,7 @@ async def apply_contract_badminton(contract_id: str, owner: Owner) -> Dict:
 @router.delete("/{contract_id}")
 async def archive_contract(contract_id: str, owner: Owner) -> Dict:
     ticket = active_ticket(contract_id, owner)
-    db.archive_contract(contract_id)
+    db.archive_contract(contract_id, ticket.direction != "incoming")
     ticket = visible_ticket(contract_id, owner)
     if ticket.push_scheduled and ticket.push_notification_id:
         await connection(owner).cancel_push_notification(ticket.push_notification_id)

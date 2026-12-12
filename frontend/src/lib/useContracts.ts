@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { ContractTicket } from '../types';
 
-export function useContracts(identity: string, watching: boolean) {
+export function useContracts(identity: string, watching: boolean, revision: number, connected: boolean) {
   const [inbox, setInbox] = useState<{ identity: string; tickets: ContractTicket[] }>();
   const [error, setError] = useState(false);
   const current = useRef<AbortController | null>(null);
@@ -23,7 +23,7 @@ export function useContracts(identity: string, watching: boolean) {
 
   useEffect(() => {
     const initial = window.setTimeout(refresh, 0);
-    const timer = window.setInterval(refresh, watching ? 5000 : 30000);
+    const timer = window.setInterval(refresh, connected ? 60000 : watching ? 5000 : 30000);
     document.addEventListener('visibilitychange', refresh);
     return () => {
       window.clearTimeout(initial);
@@ -31,7 +31,7 @@ export function useContracts(identity: string, watching: boolean) {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [refresh, watching]);
+  }, [refresh, watching, revision, connected]);
 
   function upsert(ticket: ContractTicket) {
     current.current?.abort();

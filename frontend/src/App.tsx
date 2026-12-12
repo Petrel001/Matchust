@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useContracts } from './lib/useContracts';
+import { TeamsView } from './components/TeamsView';
+import { NoticeCenter } from './components/NoticeCenter';
+import { useInbox } from './lib/useInbox';
 import { api } from './api';
 import { Navbar, type NavTab } from './components/Navbar';
 import { CuratedMatchView } from './components/CuratedMatchView';
@@ -38,8 +41,10 @@ export function App() {
     return () => { current = false; };
   }, [profileReload]);
 
+  const live = useInbox(profile?.avatar.seed);
+  const [teamTarget, setTeamTarget] = useState<string | null>(null);
   const { contracts, upsert, refresh, loading: loadingTickets, error: ticketError } = useContracts(
-    profileLoading ? '' : profile?.avatar.seed ?? 'guest', activeTab === 'contracts',
+    profileLoading ? '' : profile?.avatar.seed ?? 'guest', activeTab === 'contracts', live.inbox.revision, live.connected,
   );
 
   const updateProfile = (updated: MemberProfile) => {
@@ -123,6 +128,15 @@ export function App() {
   return (
     <div className="min-h-screen flex flex-col bg-canvas text-ink">
       <Navbar
+        notices={profile && <NoticeCenter live={live} onVisit={notice => {
+          if (notice.kind === 'team') {
+            setTeamTarget(notice.target);
+            setActiveTab('teams');
+          } else {
+            setSelectedContractId(notice.target);
+            setActiveTab('contracts');
+          }
+        }} />}
         profile={profile}
         activeTab={activeTab}
         onChangeTab={setActiveTab}
@@ -149,6 +163,11 @@ export function App() {
               setActiveTab('contracts');
             }}
           />
+        )}
+
+        {activeTab === 'teams' && (
+          <TeamsView member={profile?.avatar.seed} revision={live.inbox.revision} selected={teamTarget}
+            onSelect={setTeamTarget} onLogin={() => setDrawerOpen(true)} />
         )}
 
         {activeTab === 'plaza' && (

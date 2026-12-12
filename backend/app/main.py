@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app import db
+from app import db, inbox, teams
 from app.data.hust_sandbox import SLOT_LABELS
 from app.contracts import router as contract_router
 from app.bingyan import clear_connections, connection, router as bingyan_router
@@ -53,6 +53,8 @@ app = FastAPI(
 )
 
 app.include_router(profile_router)
+app.include_router(teams.router)
+app.include_router(inbox.router)
 app.include_router(bingyan_router)
 app.include_router(contract_router)
 

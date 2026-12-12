@@ -60,12 +60,19 @@ class InvitationTests(unittest.TestCase):
         for suffix, data in [('messages', {'content': 'early'}), ('checkin', {'pass_pin': '1234'}), ('push', {})]:
             self.assertEqual(self.client.post(path + '/' + suffix, headers=self.a, json=data).status_code, 409)
         incoming, = self.tickets(self.b)
+        def inbox(headers):
+            return self.client.get('/api/notices', headers=headers).raise_for_status().json()
+        self.assertEqual(inbox(self.b)['items'][0]['target'], ticket['id'])
+        self.assertEqual(inbox(self.a)['unread'], 0)
         self.assertEqual(incoming['post_headline'], 'Study together')
         self.assertEqual((incoming['direction'], incoming['partner_alias']), ('incoming', 'Alice'))
         accepted = self.decide(path, self.b, 'accept').raise_for_status().json()
         self.assertTrue(accepted['ticket_code'])
         self.assertEqual(self.tickets(self.a)[0]['ticket_code'], accepted['ticket_code'])
         self.client.post(path + '/messages', headers=self.b, json={'content': 'See you'}).raise_for_status()
+        self.assertEqual(inbox(self.a)['unread'], 2)
+        self.assertNotIn('See you', str(inbox(self.a)))
+        self.assertEqual(inbox(self.other)['items'], [])
         for user, senders in [(self.a, ['me', 'partner']), (self.b, ['partner', 'me'])]:
             messages = self.tickets(user)[0]['messages']
             self.assertEqual([m['sender'] for m in messages], senders)

@@ -1,5 +1,6 @@
 import type { AvatarOptions } from './lib/avatar';
 import type {
+  Inbox, Notice, Team, TeamMessage,
   BingyanStatusResponse,
   CampusZone,
   CandidateProfile,
@@ -42,11 +43,12 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
     // 只有带请求体时才声明 JSON，避免 GET 触发跨源预检
     headers: { ...(rest.body ? { 'Content-Type': 'application/json' } : {}), ...headers },
   });
+  if (res.status === 401 && url === '/api/profile' && browserKey) endSession();
   if (!res.ok) {
     let detail = await res.text();
     try {
       const parsed = JSON.parse(detail);
-      if (parsed.detail) detail = String(parsed.detail);
+      if (parsed.detail) detail = Array.isArray(parsed.detail) ? '请检查输入长度和格式' : String(parsed.detail);
     } catch {
       // keep raw text
     }
@@ -196,4 +198,57 @@ export const api = {
 
   bingyanDisconnect: () =>
     request<BingyanStatusResponse>('/api/bingyan/disconnect', { headers: profileHeaders(), method: 'POST' }),
+};
+
+function memberRequest<T>(path: string, data?: object, signal?: AbortSignal) {
+  return request<T>(`/api/${path}`, {
+    headers: profileHeaders(), signal,
+    ...(data ? { method: 'POST', body: JSON.stringify(data) } : {}),
+  });
+}
+
+export function endSession() {
+  browserKey = null;
+  try {
+    localStorage.removeItem(PROFILE_KEY);
+    localStorage.removeItem('matchust.preferences.v1');
+    localStorage.removeItem('matchust.reveal_hustoday_avatar');
+  } finally { location.reload(); }
+}
+
+export const community = {
+  teams: (signal: AbortSignal) => memberRequest<Team[]>('teams', undefined, signal),
+  create: (data: object) => memberRequest<{ id: string }>('teams', data),
+  update: (team: string, path: string, data = {}) => memberRequest(`teams/${team}/${path}`, data),
+  messages: (team: string, signal: AbortSignal) => memberRequest<TeamMessage[]>(`teams/${team}/messages`, undefined, signal),
+  devices: () => memberRequest<{ count: number; pairing: boolean }>('devices'),
+  code: () => memberRequest<{ code: string; expires: number }>('devices/code', {}),
+  revoke: (action: string) => memberRequest(`devices/${action}`, {}),
+  login: async (code: string) => {
+    const { token } = await request<{ token: string }>('/api/devices/login', { method: 'POST', body: JSON.stringify({ code }) });
+    localStorage.setItem(PROFILE_KEY, token);
+    location.reload();
+  },
+  read: (through: number, notice?: Notice) => memberRequest(`notices/read?through=${through}${notice ? `&kind=${notice.kind}&target=${notice.target}` : ''}`, {}),
+  inbox: (signal: AbortSignal) => memberRequest<Inbox>('notices', undefined, signal),
+  stream: async (signal: AbortSignal, onData: (inbox: Inbox) => void) => {
+    const response = await fetch(`${API_BASE}/api/notices/stream`, { headers: profileHeaders(), signal });
+    if (response.status === 401) return endSession();
+    if (!response.ok || !response.body) throw Error('通知连接不可用');
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    while (!signal.aborted) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        const data = JSON.parse(line.slice(6));
+        if (data.revoked) return endSession();
+        onData(data);
+      }
+    }
+  },
 };

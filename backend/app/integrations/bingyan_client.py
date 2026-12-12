@@ -109,14 +109,14 @@ class BingyanClient:
                                 mid = str(m.get("id", "live-bm"))
                                 title = m.get("title") or m.get("court") or "冰岩校园羽球活动"
                                 loc = m.get("location") or m.get("venue") or "华科羽毛球馆"
-                                time_str = m.get("start_time") or m.get("date") or "近期开放"
+                                time_str = m.get("start") or m.get("start_time") or m.get("date") or "近期开放"
                                 parsed.append(
                                     LinkedResource(
                                         kind="badminton",
                                         id=mid,
-                                        title=f"冰岩羽球（实时）· {title}",
+                                        title=f"冰岩羽球 · {title}",
                                         subtitle=f"{time_str} · {loc}",
-                                        action_label="一键真实报名此冰岩羽球局",
+                                        action_label="提交个人报名，等待组织者审核",
                                     )
                                 )
                         self.live_badminton_matches = parsed
@@ -215,8 +215,8 @@ class BingyanClient:
 
         at_time = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=delay_minutes)).isoformat()
         payload = {
-            "title": title,
-            "content": content,
+            "title": title[:80],
+            "body": content[:500],
             "delivery": "push",
             "at": at_time,
         }
@@ -227,10 +227,13 @@ class BingyanClient:
                     json=payload,
                     headers=self._headers({"Idempotency-Key": idem_key}),
                 )
-                if resp.status_code in (200, 201, 202):
-                    data = resp.json() if resp.content else {}
-                    nid = str(data.get("id", idem_key))
-                    return True, nid, f"已真实写入冰岩 Hustoday 手机定时 Push 队列（ID: {nid}）！"
+                if resp.status_code == 201:
+                    nid = resp.json().get('message_id')
+                    if type(nid) is not int or nid < 1:
+                        return False, idem_key, '冰岩未返回有效通知编号，请在 Hustoday 确认'
+                    return True, str(nid), '已提交 Hustoday 定时推送请求'
+                if resp.status_code == 429:
+                    return False, idem_key, f"冰岩推送已限流，请 {resp.headers.get('Retry-After', '60')} 秒后重试"
                 return (
                     False,
                     idem_key,
@@ -244,9 +247,9 @@ class BingyanClient:
             return True
         try:
             async with httpx.AsyncClient(base_url=BINGYAN_API_BASE, timeout=8.0) as client:
-                resp = await client.delete(
-                    "/v1/me/notifications",
-                    params={"id": notification_id},
+                resp = await client.request(
+                    "DELETE", "/v1/me/notifications",
+                    json={"message_ids": [int(notification_id)]},
                     headers=self._headers(),
                 )
                 return resp.status_code in (200, 204)
@@ -255,15 +258,17 @@ class BingyanClient:
 
     async def apply_badminton_match(self, match_id: str) -> Tuple[bool, str]:
         if not self.is_connected or match_id.startswith("bm-"):
-            return True, f"已模拟同报冰岩羽球局（{match_id}），连接真实冰岩 Key 后可直接完成真实占位！"
+            return True, "已模拟报名，未向羽球平台提交申请"
+        if not match_id.isdecimal() or int(match_id) < 1:
+            return False, "无效的羽球活动编号"
         try:
             async with httpx.AsyncClient(base_url=BINGYAN_API_BASE, timeout=10.0) as client:
                 resp = await client.post(
                     f"/v1/badminton/matches/{match_id}/apply",
                     headers=self._headers(),
                 )
-                if resp.status_code in (200, 201, 204):
-                    return True, f"已成功调用冰岩羽球接口完成真实报名（活动 ID: {match_id}）！"
+                if resp.status_code == 200 and resp.json().get('status') == 'applied':
+                    return True, '已提交个人报名，请在羽球 App 查看组织者审核结果'
                 return False, f"冰岩羽球报名返回 HTTP {resp.status_code}（请检查 badminton:self:write 权限）"
         except Exception:
             return False, "羽球报名请求异常，请稍后重试"

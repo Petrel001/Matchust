@@ -1,8 +1,12 @@
 import base64
 import binascii
 import hashlib
+import secrets
+import time
 from io import BytesIO
-from typing import Annotated
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from PIL import Image, UnidentifiedImageError
@@ -13,11 +17,92 @@ from app.schemas import MemberProfile, RegisterProfile, UpdateAvatar
 router = APIRouter(prefix="/api")
 
 
-def profile_hash(x_matchust_profile: Annotated[str | None, Header(pattern=r"^[a-f0-9]{64}$")] = None) -> str | None:
+def device_hash(x_matchust_profile: Annotated[str | None, Header(pattern=r"^[a-f0-9]{64}$")] = None) -> str | None:
     return hashlib.sha256(x_matchust_profile.encode()).hexdigest() if x_matchust_profile else None
 
 
+Credential = Annotated[str | None, Depends(device_hash)]
+
+
+def profile_hash(credential: Credential) -> str | None:
+    if not credential:
+        return None
+    with db._conn() as conn:
+        row = conn.execute('SELECT owner, revoked FROM devices WHERE credential=?', (credential,)).fetchone()
+        if row and row['revoked']:
+            raise HTTPException(401, '此设备已退出，请重新登录')
+        return row['owner'] if row else credential
+
+
 Owner = Annotated[str | None, Depends(profile_hash)]
+
+
+def require_member(owner: Owner) -> str:
+    profile = db.get_profile(owner) if owner else None
+    if not profile:
+        raise HTTPException(401, '请先登录或注册名片')
+    return profile.avatar.seed
+
+
+Member = Annotated[str, Depends(require_member)]
+
+
+def digest(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+@router.post('/devices/code')
+def issue_code(owner: Owner, member: Member, response: Response):
+    code = base64.b32encode(secrets.token_bytes(10)).decode()
+    expires = int(time.time()) + 300
+    with db._conn() as conn:
+        conn.execute('DELETE FROM pairing WHERE expires<=?', (time.time(),))
+        conn.execute('INSERT OR REPLACE INTO pairing VALUES(?,?,?)', (owner, digest(code), expires))
+    response.headers['Cache-Control'] = 'no-store'
+    return {'code': code, 'expires': expires}
+
+
+class Login(BaseModel):
+    code: str = Field(max_length=64)
+
+
+@router.post('/devices/login')
+def login(req: Login, response: Response):
+    code = ''.join(req.code.upper().replace('-', '').split())
+    token = secrets.token_hex(32)
+    with db._conn() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        row = conn.execute('SELECT owner FROM pairing WHERE digest=? AND expires>?',
+                           (digest(code), time.time())).fetchone()
+        if not row:
+            raise HTTPException(400, '登录码无效、已使用或已过期')
+        conn.execute('DELETE FROM pairing WHERE owner=?', (row['owner'],))
+        conn.execute('INSERT INTO devices(credential,owner) VALUES(?,?)', (digest(token), row['owner']))
+    response.headers['Cache-Control'] = 'no-store'
+    return {'token': token}
+
+
+@router.get('/devices')
+def devices(owner: Owner, member: Member):
+    with db._conn() as conn:
+        count = conn.execute('SELECT count(*) FROM devices WHERE owner=? AND revoked=0', (owner,)).fetchone()[0]
+        pairing = conn.execute('SELECT expires FROM pairing WHERE owner=? AND expires>?', (owner, time.time())).fetchone()
+    return {'count': count, 'pairing': bool(pairing)}
+
+
+@router.post('/devices/{action}')
+def revoke(action: Literal['logout', 'revoke-others', 'cancel'], owner: Owner, credential: Credential, member: Member):
+    with db._conn() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        conn.changed_members.add(member)
+        conn.execute('DELETE FROM pairing WHERE owner=?', (owner,))
+        if action == 'logout':
+            if not conn.execute('SELECT 1 FROM devices WHERE owner=? AND credential!=? AND revoked=0', (owner, credential)).fetchone():
+                raise HTTPException(409, '这是最后一台设备，请先在另一台设备登录，以免丢失名片')
+            conn.execute('UPDATE devices SET revoked=1 WHERE credential=?', (credential,))
+        elif action == 'revoke-others':
+            conn.execute('UPDATE devices SET revoked=1 WHERE owner=? AND credential!=?', (owner, credential))
+    return {'ok': True}
 
 
 @router.get("/profile", response_model=MemberProfile | None)

@@ -541,7 +541,7 @@ function ContractDetails({
                 ) : (
                   <>
                     <Bell className="w-3.5 h-3.5" />
-                    手机提醒
+                    1 分钟后提醒
                   </>
                 )}
               </Button>}
@@ -553,7 +553,7 @@ function ContractDetails({
                   disabled={activeTicket.badminton_applied || busyAction}
                   onClick={handleApplyBadminton}
                 >
-                  {activeTicket.badminton_applied ? '已同报冰岩羽球' : '同报冰岩羽球'}
+                  {activeTicket.badminton_applied ? '已提交报名' : '个人报名'}
                 </Button>
               )}
 

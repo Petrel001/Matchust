@@ -1,11 +1,13 @@
-import { LayoutGrid, Plus, Sparkles, Ticket, User } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { Users, LayoutGrid, Plus, Sparkles, Ticket, User } from 'lucide-react';
 import { GeneratedAvatar } from './GeneratedAvatar';
 import { Button } from './ui/Button';
 import type { BingyanStatusResponse, MemberProfile } from '../types';
 
-export type NavTab = 'curated' | 'plaza' | 'contracts' | 'lab';
+export type NavTab = 'curated' | 'plaza' | 'contracts' | 'teams' | 'lab';
 
 interface NavbarProps {
+  notices: ReactNode;
   activeTab: NavTab;
   onChangeTab: (tab: NavTab) => void;
   contractsCount: number;
@@ -18,6 +20,7 @@ interface NavbarProps {
 const NAV_ITEMS: { id: NavTab; label: string }[] = [
   { id: 'curated', label: '今日推荐' },
   { id: 'plaza', label: '搭子广场' },
+  { id: 'teams', label: '多人组队' },
   { id: 'contracts', label: '我的约定' },
 ];
 
@@ -32,6 +35,7 @@ export function BrandMark({ size = 22 }: { size?: number }) {
 
 /** 顶部导航（桌面）+ 底部 Tab（移动端）。 */
 export function Navbar({
+  notices,
   activeTab,
   onChangeTab,
   contractsCount,
@@ -45,6 +49,7 @@ export function Navbar({
   const mobileTabs = [
     { id: 'curated' as const, label: '推荐', icon: Sparkles, count: 0 },
     { id: 'plaza' as const, label: '广场', icon: LayoutGrid, count: 0 },
+    { id: 'teams' as const, label: '组队', icon: Users, count: 0 },
     { id: 'contracts' as const, label: '约定', icon: Ticket, count: contractsCount },
   ];
 
@@ -52,7 +57,7 @@ export function Navbar({
     <>
       <header className="sticky top-0 z-30 bg-surface/90 backdrop-blur-md border-b border-line">
         <div className="max-w-5xl mx-auto h-14 px-4 sm:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-6">
+          <div className="flex items-center gap-3 lg:gap-6">
             <button
               onClick={() => onChangeTab('curated')}
               className="flex items-center gap-2 rounded-md"
@@ -70,7 +75,7 @@ export function Navbar({
                     key={item.id}
                     onClick={() => onChangeTab(item.id)}
                     aria-current={active ? 'page' : undefined}
-                    className={`h-8 px-3 rounded-lg text-[14px] inline-flex items-center gap-1.5 transition-colors ${
+                    className={`h-8 px-2 lg:px-3 rounded-lg text-[14px] inline-flex items-center gap-1.5 transition-colors ${
                       active ? 'bg-fill text-ink font-semibold' : 'text-ink-2 font-medium hover:text-ink'
                     }`}
                   >
@@ -86,17 +91,18 @@ export function Navbar({
             </nav>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-1 sm:gap-2.5">
             <button
               onClick={() => onChangeTab('lab')}
               aria-current={activeTab === 'lab' ? 'page' : undefined}
-              className={`hidden md:inline-flex h-8 px-2.5 items-center rounded-lg text-[13px] transition-colors ${
+              className={`hidden lg:inline-flex h-8 px-2.5 items-center rounded-lg text-[13px] transition-colors ${
                 activeTab === 'lab' ? 'bg-fill text-ink font-medium' : 'text-ink-3 hover:text-ink'
               }`}
             >
               算法评测
             </button>
 
+            {notices}
             <Button size="sm" onClick={onOpenPublishModal}>
               <Plus className="w-3.5 h-3.5" />
               发需求

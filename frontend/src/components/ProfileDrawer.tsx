@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Check, ExternalLink } from 'lucide-react';
 import { GeneratedAvatar } from './GeneratedAvatar';
+import { DeviceLogin } from './DeviceLogin';
 import { AvatarEditor } from './AvatarEditor';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
@@ -206,6 +207,8 @@ export function ProfileDrawer({
             {profileLoading ? '读取中…' : profileError ? '重新读取名片' : profile ? '编辑头像' : '注册名片'}
           </Button>
         </div>
+
+        {!profileLoading && !profileError && <DeviceLogin registered={!!profile} />}
 
         {/* 情况描述 */}
         <div>

@@ -215,3 +215,32 @@ export interface BingyanStatusResponse {
   live_wiki_count: number;
   error: string | null;
 }
+
+export interface Team {
+  id: string;
+  captain: string;
+  title: string;
+  description: string;
+  capacity: number;
+  closed: number;
+  mine: 'joined' | 'pending' | null;
+  roster: { avatar: Portrait; member: string; nickname: string; role: string; status: 'joined' | 'pending' }[];
+}
+
+export interface TeamMessage {
+  id: number;
+  created: number;
+  nickname: string;
+  member: string;
+  content: string;
+}
+
+export interface Notice {
+  id: number;
+  title: string;
+  created: number;
+  unread: number;
+  kind: 'team' | 'contract';
+  target: string;
+}
+export interface Inbox { revision: number; unread: number; items: Notice[] }

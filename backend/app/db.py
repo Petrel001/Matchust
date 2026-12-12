@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Dict, Iterator, List, Optional
 
 from app.data.hust_sandbox import DEFAULT_USER_FREE_SLOTS, SANDBOX_CANDIDATES
+from app.realtime import contract_event, wake
 from app.schemas import (
     AvatarOptions,
     CampusZone,
@@ -25,12 +26,20 @@ from app.schemas import (
 DB_PATH = Path(__file__).resolve().parent.parent / "matchust.db"
 
 
+class Connection(sqlite3.Connection):
+    changed_members: set[str]
+
+
 @contextmanager
-def _conn() -> Iterator[sqlite3.Connection]:
-    with closing(sqlite3.connect(str(DB_PATH))) as conn:
+def _conn() -> Iterator[Connection]:
+    with closing(sqlite3.connect(str(DB_PATH), factory=Connection)) as conn:
+        conn.changed_members = set()
         conn.row_factory = sqlite3.Row
         with conn:
             yield conn
+        # Only publish after SQLite committed the change, never on rollback.
+        if conn.changed_members and conn.total_changes:
+            wake(conn.changed_members)
 
 
 def init_db() -> None:
@@ -45,6 +54,33 @@ def init_db() -> None:
                 photo BLOB,
                 photo_version TEXT
             );
+
+            CREATE TABLE IF NOT EXISTS devices (
+                credential TEXT PRIMARY KEY, owner TEXT NOT NULL,
+                revoked INTEGER NOT NULL DEFAULT 0
+            );
+            INSERT OR IGNORE INTO devices (credential, owner) SELECT owner_hash, owner_hash FROM avatar_profiles;
+            CREATE TABLE IF NOT EXISTS pairing (
+                owner TEXT PRIMARY KEY, digest TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS teams (
+                id TEXT PRIMARY KEY, captain TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL,
+                capacity INTEGER NOT NULL CHECK(capacity BETWEEN 2 AND 12), closed INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS roster (
+                team TEXT NOT NULL, member TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL,
+                PRIMARY KEY(team, member)
+            );
+            CREATE TABLE IF NOT EXISTS team_messages (
+                id INTEGER PRIMARY KEY, team TEXT NOT NULL, member TEXT NOT NULL,
+                content TEXT NOT NULL, created INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS channel_history ON team_messages(team, id);
+            CREATE TABLE IF NOT EXISTS notices (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, member TEXT NOT NULL, kind TEXT NOT NULL,
+                target TEXT NOT NULL, title TEXT NOT NULL, created INTEGER NOT NULL, unread INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS inbox ON notices(member, id);
 
             CREATE TABLE IF NOT EXISTS candidates (
                 id TEXT PRIMARY KEY,
@@ -208,6 +244,7 @@ def register_profile(owner_hash: str, nickname: str) -> MemberProfile:
     with _conn() as conn:
         conn.execute("INSERT INTO avatar_profiles (id, owner_hash, nickname) VALUES (?, ?, ?) ON CONFLICT(owner_hash) DO NOTHING",
                      (uuid.uuid4().hex, owner_hash, nickname))
+        conn.execute('INSERT OR IGNORE INTO devices(credential,owner) VALUES(?,?)', (owner_hash, owner_hash))
     profile = get_profile(owner_hash)
     assert profile is not None
     return profile
@@ -313,7 +350,7 @@ def insert_candidate(c: CandidateProfile) -> CandidateProfile:
     return c
 
 
-def check_in_contract(contract_id: str, msg: ChatMessage) -> bool:
+def check_in_contract(contract_id: str, msg: ChatMessage, recipient: bool = True) -> bool:
     with _conn() as conn:
         result = conn.execute(
             """
@@ -325,6 +362,7 @@ def check_in_contract(contract_id: str, msg: ChatMessage) -> bool:
         if result.rowcount == 0:
             return False
         _insert_message(conn, contract_id, msg)
+        contract_event(conn, contract_id, "碰面签到已完成", recipient)
         return True
 
 
@@ -346,12 +384,15 @@ def record_contract_feedback(ticket: ContractTicket, rating: int, tags: List[str
                 (delta, ticket.candidate_id),
             )
         _insert_message(conn, ticket.id, msg)
+        contract_event(conn, ticket.id, "约定已评价归档")
         return True
 
 
-def archive_contract(contract_id: str) -> None:
+def archive_contract(contract_id: str, recipient: bool = True) -> None:
     with _conn() as conn:
-        conn.execute("UPDATE contracts SET status = 'archived' WHERE id = ?", (contract_id,))
+        result = conn.execute("UPDATE contracts SET status='archived' WHERE id=? AND status!='archived'", (contract_id,))
+        if result.rowcount:
+            contract_event(conn, contract_id, '约定已归档', recipient)
 
 
 def update_contract_push(contract_id: str, scheduled: bool, notification_id: str | None, preview: str | None) -> bool:
@@ -419,6 +460,7 @@ def _insert_message(conn: sqlite3.Connection, contract_id: str, msg: ChatMessage
 def add_message(contract_id: str, msg: ChatMessage) -> ChatMessage:
     with _conn() as conn:
         _insert_message(conn, contract_id, msg)
+        contract_event(conn, contract_id, '约定中有新消息', msg.sender == 'me')
     return msg
 
 
@@ -482,6 +524,9 @@ def get_contract(contract_id: str, owner: str | None) -> Optional[ContractTicket
 def decide_invite(contract_id: str, status: str) -> bool:
     with _conn() as conn:
         result = conn.execute("UPDATE contracts SET status = ? WHERE id = ? AND status = 'pending'", (status, contract_id))
+        if result.rowcount:
+            text = {'confirmed': '对方接受了邀请', 'declined': '对方婉拒了邀请', 'withdrawn': '对方撤回了邀请'}
+            contract_event(conn, contract_id, text[status], status == 'withdrawn')
         return result.rowcount == 1
 
 
@@ -542,4 +587,5 @@ def save_contract(t: ContractTicket, sender: str | None, recipient: str | None,
             conn.execute('INSERT INTO contract_parties (contract_id, sender_id, recipient_id, campus, major) VALUES (?, ?, ?, ?, ?)',
                          (t.id, sender, recipient, campus, major))
         _insert_message(conn, t.id, opener)
+        contract_event(conn, t.id, "收到新的约定邀请")
     return True
