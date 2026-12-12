@@ -15,6 +15,7 @@ backend/.venv/
 *.bin
 *.safetensors
 *.onnx
+backend/models/
 checkpoints/
 backend/training/checkpoints/
 backend/training/*.jsonl

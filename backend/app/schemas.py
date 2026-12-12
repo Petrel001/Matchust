@@ -104,6 +104,7 @@ class LinkedResource(BaseModel):
 
 
 class MatchRecommendation(BaseModel):
+    semantic_similarity: Optional[float] = None
     candidate: CandidateProfile
     overall_score: float
     score_a_to_b: float

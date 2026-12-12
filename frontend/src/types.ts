@@ -70,6 +70,7 @@ export interface LinkedResource {
 }
 
 export interface MatchRecommendation {
+  semantic_similarity?: number | null;
   candidate: CandidateProfile;
   overall_score: number;
   score_a_to_b: number;

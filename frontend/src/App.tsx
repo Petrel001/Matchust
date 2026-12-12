@@ -66,6 +66,7 @@ export function App() {
   const [result, setResult] = useState<{
     intent: UserIntent;
     revision: number;
+    engine?: string;
     recommendations: MatchRecommendation[];
     error: string | null;
   } | null>(null);
@@ -89,7 +90,7 @@ export function App() {
         .recommend(intent, controller.signal)
         .then((res) => {
           if (!controller.signal.aborted) {
-            setResult({ intent, revision: plazaRefreshKey, recommendations: res.recommendations, error: null });
+            setResult({ intent, revision: plazaRefreshKey, engine: res.model_name, recommendations: res.recommendations, error: null });
           }
         })
         .catch((err) => {
@@ -151,6 +152,10 @@ export function App() {
           <CuratedMatchView
             key={intent.scene}
             intent={intent}
+            engine={currentResult?.engine}
+            onApply={next => setPreferences(prev => ({ ...prev,
+              scenes: { ...prev.scenes, [next.scene]: scenePreferences(next) },
+            }))}
             onChangeScene={handleSceneChange}
             recommendations={currentResult?.recommendations ?? []}
             loading={currentResult === null}

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import os
 import random
 import re
 import time
@@ -15,6 +16,7 @@ from app.data.hust_sandbox import (
     SLOT_LABELS,
     get_fair_midpoint,
 )
+from app.matcher.semantic import retrieve, split_team
 from app.schemas import (
     CandidateProfile,
     ComparePairRequest,
@@ -33,9 +35,9 @@ from app.schemas import (
 
 # Concept groups for the current reciprocal rule-based scorer.
 CONCEPT_GROUPS: Dict[str, List[str]] = {
-    "backend": ["后端", "python", "golang", "node.js", "go", "java", "fastapi", "数据库", "服务端", "c++", "全栈"],
+    "backend": ["后端", "api", "django", "redis", "服务接口", "服务器", "python", "golang", "node.js", "go", "java", "fastapi", "数据库", "服务端", "c++", "全栈"],
     "ai_ml": ["ai", "模型", "算法", "大模型", "agent", "算力", "训练", "微调", "机器学习", "深度学习"],
-    "frontend": ["前端", "react", "vue", "css", "html", "next", "ts", "typescript", "h5", "移动端", "客户端", "安卓", "javascript", "ios", "小程序", "web", "全栈"],
+    "frontend": ["前端", "网页开发", "网页交互", "页面开发", "交互页面", "react", "vue", "css", "html", "next", "ts", "typescript", "h5", "移动端", "客户端", "安卓", "javascript", "ios", "小程序", "web", "全栈"],
     "design": ["ui", "设计", "figma", "交互", "动效", "视觉", "海报", "可视化", "canvas", "原型"],
     "product": ["产品", "ppt", "路演", "答辩", "调研", "商业", "运营", "文档"],
     "hardware_math": ["硬件", "嵌入式", "数模", "数学建模", "latex", "数据分析"],
@@ -174,15 +176,10 @@ def parse_natural_intent(text: str, scene_hint: Optional[SceneType] = None) -> P
     boundary_tags: List[str] = []
 
     if scene == SceneType.team:
-        # Direction can change more than once, e.g. 找设计，我会 React，还缺后端.
-        seeking = False
-        for chunk in re.split(r'(我会|我能|我做|我负责|擅长|提供|已有|寻找|想找|招募|需要|希望对方|找|缺|求|招)', low):
-            if chunk in {'我会', '我能', '我做', '我负责', '擅长', '提供', '已有'}:
-                seeking = False
-            elif chunk in {'寻找', '想找', '招募', '需要', '希望对方', '找', '缺', '求', '招'}:
-                seeking = True
-            elif chunk:
-                (seek_tags if seeking else offer_tags).extend(roles([chunk]))
+        offered, wanted, denied = split_team(text)
+        excluded = roles([denied])
+        offer_tags = [role for role in roles([offered]) if role not in excluded]
+        seek_tags = roles([wanted])
     else:
         prefixes = {SceneType.study: ('course_', 'study_'), SceneType.badminton: ('bm_', 'running'),
                     SceneType.casual: ('casual_',)}[scene]
@@ -190,9 +187,13 @@ def parse_natural_intent(text: str, scene_hint: Optional[SceneType] = None) -> P
             if key.startswith(prefixes) and (match := PATTERNS[key].search(low)):
                 offer_tags.append(match.group())
         seek_tags = offer_tags.copy()
-        if scene == SceneType.badminton and 'bm_mentor' in _extract_concepts(offer_tags):
-            offer_tags = ['陪练']
-            seek_tags = ['新手']
+        if scene == SceneType.badminton:
+            if re.search(r'(找|求|需要|想要|希望).{0,6}(陪练|带我|教我|高手)', low):
+                offer_tags = ['新手'] if 'bm_beginner' in _extract_concepts(offer_tags) else []
+                seek_tags = ['陪练']
+            elif 'bm_mentor' in _extract_concepts(offer_tags):
+                offer_tags = ['陪练']
+                seek_tags = ['新手']
 
     # Extract boundaries, commitment, social style
     commitment = "认真投入"
@@ -248,9 +249,9 @@ def _directed_fulfillment(wanted, offered, own, scene, weights):
     if scene == SceneType.study and 'study_quiet' in wanted and 'study_chat' in offered and 'study_quiet' not in offered:
         return 0.0, '存在预期冲突', ['静音和讨论偏好不一致']
     if not wanted:
-        return 0.5, '需求待确认', ['未填写需求，按中性值计算']
+        return 0.5, '需求待确认', ['缺少需求标签，标签分取中性值']
     if not offered:
-        return 0.5, '需求待确认', ['供给信息不全，按中性值计算']
+        return 0.5, '需求待确认', ['缺少供给标签，标签分取中性值']
     hits = wanted & offered
     ratio = coverage(wanted, offered, weights)
     relation = '异质技能互补' if scene == SceneType.team else '同频水平对等'
@@ -293,7 +294,7 @@ def _harmony_score(
     elif s_diff == 1:
         warning = f"沟通小提示：交流风格小幅差异（{social_a} vs {social_b}），开局花 3 分钟对齐节奏即可。"
     else:
-        warning = "边界高度一致：双方填写的投入度和交流偏好一致。"
+        warning = "当前节奏偏好相同，建议先确认实际投入时间。"
 
     return harmony, warning
 
@@ -448,10 +449,15 @@ def recommend_candidates(
     live_badminton: Optional[List[LinkedResource]] = None,
     live_wiki: Optional[List[LinkedResource]] = None,
     pending=None,
+    semantic=True,
+    rerank=None,
 ) -> Tuple[Dict[str, int | float | str], List[MatchRecommendation]]:
     t_start = time.perf_counter()
     scene_pool = [c for c in candidates if c.scene == intent.scene]
     weights = corpus_weights(scene_pool)
+    if rerank is None:
+        rerank = os.getenv('MATCHUST_RERANK') == '1'
+    evidence = retrieve(intent, scene_pool, rerank=rerank) if semantic else {}
     user_slots = set(intent.free_slots) & SLOT_LABELS.keys()
 
     results: List[MatchRecommendation] = []
@@ -485,10 +491,19 @@ def recommend_candidates(
             weights=weights,
         )
 
+        signal = evidence.get(cand.id)
+        base = sc['overall_score']
+        if signal and base > 0:
+            incomplete = not (intent.offer_tags and intent.seek_tags and cand.offer_tags and cand.seek_tags)
+            base = signal.blend(base, incomplete)
+            stage = 'BGE 语义检索' if signal.relevance is None else 'BGE 语义检索与精排'
+            direction = '双向' if signal.directions == 2 else '单向'
+            sc['signals'].insert(0, f'{stage} · {direction}文本相似度 {signal.similarity:.2f}，仅作排序参考')
+
         # Time feasibility factor
         known = bool(user_slots and set(cand.free_slots) & SLOT_LABELS.keys())
         time_factor = (0.94 + 0.02 * min(3, len(common))) if common else (0.65 if known else 0.90)
-        final_overall = round(min(0.99, sc["overall_score"] * time_factor), 4)
+        final_overall = round(min(0.99, base * time_factor), 4)
 
         # Marginal log utility decreases with the recipient's pending requests.
         load = cand.popularity_load if cand.is_sandbox else (pending or {}).get(cand.avatar_seed, 0)
@@ -523,6 +538,7 @@ def recommend_candidates(
         results.append(
             MatchRecommendation(
                 candidate=cand,
+                semantic_similarity=round(signal.similarity, 3) if signal and base > 0 else None,
                 overall_score=final_overall,
                 score_a_to_b=sc["score_a_to_b"],
                 score_b_to_a=sc["score_b_to_a"],
@@ -557,6 +573,8 @@ def recommend_candidates(
     total_ms = round((time.perf_counter() - t_start) * 1000.0, 3)
 
     funnel_stats = {
+        'semantic_pairs': len(evidence),
+        'reranked_pairs': sum(s.relevance is not None for s in evidence.values()),
         "total_pool": len(candidates),
         "scene_candidates": len(scene_pool),
         "time_feasible": time_feasible_count,

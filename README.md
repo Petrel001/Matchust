@@ -38,6 +38,7 @@
    - **我的约定**支持两张注册名片互发邀请、接受、婉拒、撤回及成局后聊天。访客帖与示例名片用于模拟体验。
 
 2. **双向需求匹配与多人组队**
+   - 在「今日推荐」里用一句话描述需求，支持[本地 BGE 语义匹配与评测](docs/SEMANTIC.md)。模型未安装时自动使用结构化排序。
    - 发布需求时分别填写「我能提供」和「希望对方提供」。系统按注册用户提供的技能计算稀缺度，结合双方需求覆盖、共同空档、协作风格和待处理邀请数排序。详见[计算方法](docs/ARCHITECTURE.md)。
    - 队长在「智能补位」选择角色，系统从公开组队帖中为多个空缺同时挑选不同人选。点击「邀请入队」，对方可在消息中心接受或婉拒。
    - 队员在「每周共同空档」投票，队长可选定全员都方便的时段，改期和取消会通知全队。
@@ -109,6 +110,7 @@ python -m venv .venv
 # source .venv/bin/activate
 
 pip install -r requirements.txt
+python install_models.py
 cp .env.example .env
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
@@ -211,6 +213,7 @@ python -m venv .venv
 # source .venv/bin/activate
 
 pip install -r requirements.txt
+python install_models.py
 cp .env.example .env
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```

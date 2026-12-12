@@ -100,3 +100,5 @@ export function writePreferences(prefs: Preferences) {
     // The in-memory preferences still apply when storage is unavailable.
   }
 }
+
+export const isSampleQuery = (intent: UserIntent) => intent.raw_query === SCENE_DEFAULTS[intent.scene].raw_query;

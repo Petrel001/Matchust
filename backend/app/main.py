@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import uuid
 from contextlib import asynccontextmanager
 from typing import Dict, List
@@ -13,6 +14,7 @@ from app.data.hust_sandbox import SLOT_LABELS
 from app.contracts import router as contract_router
 from app.bingyan import clear_connections, connection, router as bingyan_router
 from app.profiles import Owner, router as profile_router
+from app.matcher.local_models import ENCODER, RERANKER, model
 from app.matcher.slm_engine import (
     compare_single_pair,
     parse_natural_intent,
@@ -68,12 +70,13 @@ app.add_middleware(
 
 
 @app.get("/api/health")
-async def health() -> Dict[str, str]:
+def health() -> Dict[str, str]:
     return {
         "status": "ok",
         "service": "Matchust",
         "storage": "SQLite (matchust.db)",
-        "model": "Matchust reciprocal rule-based scorer",
+        "model": ENCODER if model(ENCODER) else 'structured',
+        'reranker': RERANKER if os.getenv('MATCHUST_RERANK') == '1' and model(ENCODER) and model(RERANKER) else 'off',
     }
 
 
@@ -92,7 +95,7 @@ async def list_plaza_posts() -> List[CandidateProfile]:
 
 
 @app.post("/api/plaza", response_model=CreatePostResponse)
-async def create_plaza_post(req: CreatePostRequest, owner: Owner) -> CreatePostResponse:
+def create_plaza_post(req: CreatePostRequest, owner: Owner) -> CreatePostResponse:
     """
     Closes the Publish -> Instant Match loop:
     Persists the new buddy post in SQLite AND immediately runs Matchust-SLM
@@ -156,11 +159,14 @@ async def api_parse_intent(req: ParseIntentRequest) -> ParseIntentResponse:
 
 
 @app.post("/api/match/recommend", response_model=RecommendResponse)
-async def api_recommend(intent: UserIntent, owner: Owner) -> RecommendResponse:
+def api_recommend(intent: UserIntent, owner: Owner) -> RecommendResponse:
     bingyan_client = connection(owner)
     if "free_slots" not in intent.model_fields_set:
         intent.free_slots = list(bingyan_client.cached_free_slots)
 
+    if intent.raw_query and not (intent.offer_tags or intent.seek_tags):
+        parsed = parse_natural_intent(intent.raw_query, intent.scene)
+        intent.offer_tags, intent.seek_tags = parsed.offer_tags, parsed.seek_tags
     pool = db.list_candidates()
     profile = db.get_profile(owner) if owner else None
     if profile:
@@ -174,7 +180,8 @@ async def api_recommend(intent: UserIntent, owner: Owner) -> RecommendResponse:
     )
     return RecommendResponse(
         funnel_stats=funnel_stats,
-        model_name="双向 IDF 覆盖率 · 时间交集 · 边际效用",
+        model_name='双向 IDF' + (' + BGE' if funnel_stats['semantic_pairs'] else '')
+        + (' + Reranker' if funnel_stats['reranked_pairs'] else ''),
         recommendations=recs,
     )
 

@@ -31,6 +31,9 @@ function buildReasons(rec: MatchRecommendation, intent: UserIntent): string[] {
   const theySeek = intent.offer_tags.filter((t) => c.seek_tags.includes(t));
   if (theyOffer.length) out.push(`对方能提供你在找的「${theyOffer.slice(0, 2).join('、')}」`);
   if (theySeek.length) out.push(`对方在找「${theySeek.slice(0, 2).join('、')}」，你正好能提供`);
+  if (!out.length && rec.semantic_similarity != null && rec.semantic_similarity >= 0.60) {
+    out.push(intent.scene === 'team' ? '按双方描述交叉比较，需求和对方提供的内容相关' : '你们描述的活动主题相近');
+  }
   if (rec.common_slots.length) out.push(`你们${rec.common_slots.slice(0, 2).map(shortSlot).join('、')}都有空`);
   if (c.commitment_level === intent.commitment_level && c.social_style === intent.social_style) {
     out.push('投入节奏和相处方式一致');
@@ -99,11 +102,11 @@ export function RecommendationCard({ rec, intent, index, total, onInvite, onSkip
         </p>
 
         {/* 事实 */}
-        <dl className="mt-5 grid grid-cols-1 @sm:grid-cols-3 gap-y-2 @sm:gap-x-5 text-[13px]">
-          <Fact label="能提供" value={c.offer_tags.join(' · ')} />
-          <Fact label="想找" value={c.seek_tags.join(' · ')} />
-          <Fact label="约定" value={c.boundary_tags.join(' · ')} />
-        </dl>
+        {!!(c.offer_tags.length || c.seek_tags.length || c.boundary_tags.length) && <dl className="mt-5 grid grid-cols-1 @sm:grid-cols-3 gap-y-2 @sm:gap-x-5 text-[13px]">
+          <Fact label="能提供" value={c.offer_tags.join(' · ') || '待沟通'} />
+          <Fact label="想找" value={c.seek_tags.join(' · ') || '待沟通'} />
+          <Fact label="约定" value={c.boundary_tags.join(' · ') || '待沟通'} />
+        </dl>}
 
         {/* 时间地点：决定能不能成的关键信息 */}
         <div className="mt-4 rounded-xl bg-canvas px-3.5 py-3 grid grid-cols-1 @sm:grid-cols-2 gap-x-6 gap-y-2.5 text-[13px]">
@@ -176,11 +179,11 @@ export function RecommendationCard({ rec, intent, index, total, onInvite, onSkip
               <dl className="grid grid-cols-3 gap-3 rounded-lg border border-line px-3.5 py-2.5 text-[13px]">
                 <div>
                   <dt className="text-[12px] text-ink-3">对方契合你</dt>
-                  <dd className="font-medium tabular-nums text-ink">{pct(rec.score_a_to_b)}</dd>
+                  <dd className="font-medium tabular-nums text-ink">{intent.seek_tags.length && c.offer_tags.length ? pct(rec.score_a_to_b) : '待确认'}</dd>
                 </div>
                 <div>
                   <dt className="text-[12px] text-ink-3">你契合对方</dt>
-                  <dd className="font-medium tabular-nums text-ink">{pct(rec.score_b_to_a)}</dd>
+                  <dd className="font-medium tabular-nums text-ink">{c.seek_tags.length && intent.offer_tags.length ? pct(rec.score_b_to_a) : '待确认'}</dd>
                 </div>
                 <div>
                   <dt className="text-[12px] text-ink-3">相处节奏</dt>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { SlidersHorizontal, X } from 'lucide-react';
+import { MatchQuery } from './MatchQuery';
 import { RecommendationCard } from './RecommendationCard';
 import { InviteDialog, type InviteTarget } from './InviteDialog';
 import { SceneTabs } from './SceneTabs';
@@ -10,6 +11,8 @@ import type { ContractTicket, MatchRecommendation, SceneType, UserIntent } from 
 
 interface CuratedMatchViewProps {
   intent: UserIntent;
+  engine?: string;
+  onApply: (next: UserIntent) => void;
   onChangeScene: (scene: SceneType) => void;
   recommendations: MatchRecommendation[];
   loading: boolean;
@@ -32,13 +35,14 @@ function defaultMessage(rec: MatchRecommendation, intent: UserIntent): string {
   }
   switch (intent.scene) {
     case 'team':
+      if (!intent.offer_tags.length || !c.seek_tags.length) return `你好，看到你的组队需求，${day}方便聊聊分工吗？`;
       return `你好，我这边做${intent.offer_tags.slice(0, 2).join('和')}，看到你在找${c.seek_tags.slice(0, 2).join('、')}。${day}我也有空，方便在${place}聊 15 分钟对齐一下想法吗？`;
     case 'badminton':
-      return `你好，我也是${intent.offer_tags[0] || '羽毛球新手'}，${day}刚好有空，一起去${place}打两拍？球费 AA，打完各回各寝。`;
+      return `你好，${day}刚好有空，一起去${place}运动吗？`;
     case 'study':
-      return `你好，我最近也在复习，习惯全程静音不闲聊。${day}要不要约在${place}各自做题、互相监督？`;
+      return `你好，我最近也在复习，${day}要不要约在${place}各自做题、互相监督？`;
     default:
-      return `你好，${day}我刚好有空，可以一起在${place}碰面，AA 制，事完即散。`;
+      return `你好，${day}我刚好有空，可以一起在${place}碰面吗？`;
   }
 }
 
@@ -76,6 +80,8 @@ function CardSkeleton() {
 /** 「今日推荐」：一次精读一位同学。 */
 export function CuratedMatchView({
   intent,
+  engine,
+  onApply,
   onChangeScene,
   recommendations,
   loading,
@@ -179,6 +185,7 @@ export function CuratedMatchView({
       <div className="grid items-start gap-4 md:grid-cols-[minmax(186px,1fr)_minmax(0,3fr)] md:gap-8 lg:gap-12">
         <SceneTabs intent={intent} onChange={onChangeScene} onEdit={onOpenProfileDrawer} />
         <div className="min-w-0 space-y-4">
+          <MatchQuery key={intent.raw_query} intent={intent} engine={engine} onApply={next => { setIndex(0); onApply(next); }} />
       {minted && (
         <div className="mt-4 rounded-xl bg-ink text-white px-4 py-3 flex items-center justify-between gap-3">
           <p className="text-[13px] min-w-0">
