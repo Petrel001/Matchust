@@ -9,6 +9,7 @@ import { Modal } from './ui/Modal';
 import { SCENES } from '../constants/scenes';
 import { api } from '../api';
 import type {
+  CandidateProfile,
   CampusZone,
   ContractTicket,
   MatchRecommendation,
@@ -64,16 +65,21 @@ export function PublishModal({
   const [major, setMajor] = useState('计算机学院');
   const [grade, setGrade] = useState('大三');
   const [headline, setHeadline] = useState('');
+  const [offer, setOffer] = useState('');
+  const [seek, setSeek] = useState('');
+  const tags = (text: string) => text.split(/[,，、]/).map(t => t.trim()).filter(Boolean);
   const [chosen, setChosen] = useState<string[]>([]);
   const shared = defaultFreeSlots.filter(slot => chosen.includes(slot));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [posted, setPosted] = useState<CandidateProfile | null>(null);
   const [instantMatches, setInstantMatches] = useState<MatchRecommendation[] | null>(null);
   const [invitingId, setInvitingId] = useState<string | null>(null);
 
   const resetAndClose = () => {
     setInstantMatches(null);
+    setOffer(''); setSeek(''); setChosen([]);
     setHeadline('');
     setError(null);
     onClose();
@@ -92,9 +98,11 @@ export function PublishModal({
         major_group: major,
         grade,
         headline: headline.trim(),
+        offer_tags: tags(offer), seek_tags: tags(seek),
         free_slots: shared,
       });
       onPublished();
+      setPosted(res.post);
       setInstantMatches(res.instant_matches);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -104,12 +112,17 @@ export function PublishModal({
   };
 
   const handleQuickInvite = async (rec: MatchRecommendation) => {
+    if (!posted) return;
     setInvitingId(rec.candidate.id);
     setError(null);
     try {
       const ticket = await api.createContract({
         candidate_id: rec.candidate.id,
-        user_intent: { ...userIntent, campus, major_group: major, scene: rec.candidate.scene },
+        user_intent: {
+          scene: posted.scene, campus: posted.campus, major_group: posted.major_group, raw_query: posted.headline,
+          free_slots: posted.free_slots, offer_tags: posted.offer_tags, seek_tags: posted.seek_tags,
+          boundary_tags: posted.boundary_tags, commitment_level: posted.commitment_level, social_style: posted.social_style,
+        },
         slot_label: rec.common_slots.length ? rec.recommended_slot_label : '时间待商量',
         midpoint_location: rec.midpoint_location,
         overall_score: rec.overall_score,
@@ -118,6 +131,7 @@ export function PublishModal({
         linked_resource: rec.linked_resource,
       });
       setInstantMatches(null);
+      setOffer(''); setSeek(''); setChosen([]);
       setHeadline('');
       onInstantContract(ticket);
       onClose();
@@ -139,7 +153,7 @@ export function PublishModal({
       title={instantMatches ? '发布成功' : '发布找搭子卡片'}
       subtitle={
         instantMatches
-          ? `为你找到 ${instantMatches.length} 位可能合适的人，可以直接发起约定`
+          ? instantMatches.length ? `为你找到 ${instantMatches.length} 位可能合适的人，可以直接发起约定` : '暂时没有合适的搭子，需求已在广场展示。'
           : '写清楚你想找什么样的人，会同步到搭子广场'
       }
     >
@@ -191,7 +205,7 @@ export function PublishModal({
               <button
                 key={s.id}
                 type="button"
-                onClick={() => setScene(s.id)}
+                onClick={() => { setScene(s.id); setOffer(''); setSeek(''); }}
                 aria-pressed={scene === s.id}
                 className={`h-9 rounded-lg text-[13px] transition-colors ${
                   scene === s.id ? 'bg-ink text-white font-medium' : 'bg-fill text-ink-2 hover:text-ink'
@@ -212,11 +226,16 @@ export function PublishModal({
               rows={3}
               value={headline}
               onChange={(e) => setHeadline(e.target.value)}
-              placeholder="例如：周四下午西体羽毛球新手局 3=1，出出汗打完各回各寝，不嫌弃失误…"
+              placeholder={scene === 'team' ? '例如，我会 React，想找一位后端同学一起做校园地图' : '写下活动、时间和对搭档的期待'}
               className="w-full rounded-lg border border-line px-3 py-2 text-[14px] leading-relaxed text-ink focus:outline-none focus:border-ink"
             />
           </div>
 
+          <div className="grid grid-cols-2 gap-3">
+            <label className={LABEL}>我能提供<input className={FIELD} value={offer} maxLength={100} onChange={e => setOffer(e.target.value)} placeholder={scene === 'team' ? '如 React、设计' : '填写关键词'} /></label>
+            <label className={LABEL}>希望对方提供<input className={FIELD} value={seek} maxLength={100} onChange={e => setSeek(e.target.value)} placeholder={scene === 'team' ? '如 Python、算法' : '填写关键词'} /></label>
+            <p className="col-span-2 text-xs text-ink-2">用顿号分隔，留空时从描述中提取。{scene === 'team' && '注册名片发布后，队长可以邀请你入队。'}</p>
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className={LABEL} htmlFor="pub-alias">

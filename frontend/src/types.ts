@@ -223,8 +223,8 @@ export interface Team {
   description: string;
   capacity: number;
   closed: number;
-  mine: 'joined' | 'pending' | null;
-  roster: { avatar: Portrait; member: string; nickname: string; role: string; status: 'joined' | 'pending' }[];
+  mine: 'joined' | 'pending' | 'invited' | null;
+  roster: { avatar: Portrait; member: string; nickname: string; role: string; status: 'joined' | 'pending' | 'invited' }[];
 }
 
 export interface TeamMessage {
@@ -244,3 +244,18 @@ export interface Notice {
   target: string;
 }
 export interface Inbox { revision: number; unread: number; items: Notice[] }
+
+export interface TeamPlan {
+  mine: string[] | null;
+  submitted: number;
+  common: string[];
+  meeting: string | null;
+  options: { slot: string; count: number }[];
+  choices?: string[];
+  goals?: string[];
+  current?: string[];
+  picks?: {
+    post: string; alias: string; role: string; score: number; headline: string;
+    reciprocal: number | null; time: boolean | null;
+  }[];
+}

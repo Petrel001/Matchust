@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronRight, Plus, RefreshCw, Send, Users } from 'lucide-react';
 import { community } from '../api';
 import type { Team, TeamMessage } from '../types';
+import { TeamPlanner } from './TeamPlanner';
 import { SceneImage } from './SceneImage';
 import { GeneratedAvatar } from './GeneratedAvatar';
 import { Button } from './ui/Button';
@@ -12,6 +13,7 @@ const joined = (team: Team) => team.roster.filter(person => person.status === 'j
 const failure = (err: unknown) => err instanceof Error ? err.message : '操作失败，请重试';
 
 interface Props {
+  slots: string[];
   member?: string;
   revision: number;
   selected: string | null;
@@ -19,7 +21,7 @@ interface Props {
   onLogin: () => void;
 }
 
-export function TeamsView({ member, revision, selected, onSelect, onLogin }: Props) {
+export function TeamsView({ slots, member, revision, selected, onSelect, onLogin }: Props) {
   const [teams, setTeams] = useState<Team[]>();
   const [mine, setMine] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -71,12 +73,12 @@ export function TeamsView({ member, revision, selected, onSelect, onLogin }: Pro
             className={`w-52 shrink-0 rounded-xl border p-3.5 text-left md:w-full ${t.id === team?.id ? 'border-brand/50 bg-brand-soft' : 'border-line bg-surface hover:border-brand/40'}`}>
             <span className="flex items-center gap-2"><span className="flex-1 truncate text-sm font-semibold">{t.title}</span><ChevronRight className="size-4 text-ink-3" /></span>
             <span className="mt-2 flex items-center gap-2 text-xs text-ink-2"><Users className="size-3.5" />{joined(t).length}/{t.capacity}
-              <span className="ml-auto">{t.captain === member ? '我是队长' : t.mine === 'pending' ? '申请中' : t.mine ? '已加入' : joined(t).length === t.capacity ? '已满员' : '招募中'}</span>
+              <span className="ml-auto">{t.captain === member ? '我是队长' : t.mine === 'invited' ? '待接受邀请' : t.mine === 'pending' ? '申请中' : t.mine ? '已加入' : joined(t).length === t.capacity ? '已满员' : '招募中'}</span>
             </span>
           </button>)}
         </div>
       </aside>
-      {team ? <TeamDetail key={team.id} team={team} member={member} onLogin={onLogin} refresh={refresh} version={`${revision}-${reload}`} />
+      {team ? <TeamDetail slots={slots} key={team.id} team={team} member={member} onLogin={onLogin} refresh={refresh} version={`${revision}-${reload}`} />
       : teams && <section className="overflow-hidden rounded-2xl border border-line bg-surface">
         <SceneImage scene="team" sizes="560px" className="h-40 w-full object-cover object-[center_55%]" />
         <div className="p-7"><h2 className="text-lg font-semibold">{mine ? '还没有加入队伍' : '创建第一支队伍'}</h2>
@@ -98,7 +100,7 @@ export function TeamsView({ member, revision, selected, onSelect, onLogin }: Pro
   </div>;
 }
 
-function TeamDetail({ team, member, refresh, onLogin, version }: Pick<Props, 'member' | 'onLogin'> & {
+function TeamDetail({ slots, team, member, refresh, onLogin, version }: Pick<Props, 'slots' | 'member' | 'onLogin'> & {
   team: Team; refresh: () => void; version: string;
 }) {
   const [role, setRole] = useState('');
@@ -134,13 +136,22 @@ function TeamDetail({ team, member, refresh, onLogin, version }: Pick<Props, 'me
       {captain && <div className="space-y-3 border-t border-line pt-4">
         <div className="flex items-center justify-between"><h3 className="font-medium">待审核 · {pending.length}</h3>
           <button disabled={busy} className="text-xs text-brand" onClick={() => act(`recruiting/${team.closed ? 'open' : 'pause'}`)}>{team.closed ? '恢复招募' : '暂停招募'}</button></div>
+        {team.roster.filter(r => r.status === 'invited').map(p => <div key={p.member} className="flex items-center gap-2 text-xs text-ink-2">
+          <span className="min-w-0 flex-1 break-all">已邀请 {p.nickname} · {p.role}</span>
+          <button disabled={busy} onClick={() => act(`cancel/${p.member}`)}>撤回邀请</button>
+        </div>)}
         {pending.map(p => <div key={p.member} className="flex items-center gap-2 rounded-lg bg-canvas p-3">
           <div className="min-w-0 flex-1 break-all">{p.nickname}<p className="text-xs text-ink-2">{p.role}</p></div>
           <Button size="sm" disabled={busy} variant="ghost" onClick={() => act(`applications/${p.member}/reject`)}>婉拒</Button>
           <Button size="sm" disabled={!recruiting || busy} onClick={() => act(`applications/${p.member}/approve`)}><Check className="size-4" />同意</Button>
         </div>)}
       </div>}
-      {!captain && (team.mine ? <div className="flex items-center justify-between gap-2 text-xs text-ink-2">
+      {team.mine === 'invited' && <div className="space-y-3 rounded-xl bg-brand-soft p-4">
+        <p>队长邀请你负责「{team.roster.find(r => r.member === member)?.role}」。加入后公开昵称和分工。</p>
+        <Button size="sm" disabled={busy || !recruiting} onClick={() => act('accept')}>接受入队邀请</Button>
+        <Button size="sm" disabled={busy} variant="ghost" onClick={() => act('leave')}>婉拒邀请</Button>
+      </div>}
+      {!captain && team.mine !== 'invited' && (team.mine ? <div className="flex items-center justify-between gap-2 text-xs text-ink-2">
         <span>{team.mine === 'pending' ? '等待队长审核' : leaving ? '退出后将无法查看群聊' : '你已加入这支队伍'}</span>
         <button className="shrink-0 hover:underline" disabled={busy} onClick={() => team.mine === 'joined' && !leaving ? setLeaving(true) : act('leave')}>
           {team.mine === 'pending' ? '撤回申请' : leaving ? '确认退出' : '退出队伍'}
@@ -150,6 +161,7 @@ function TeamDetail({ team, member, refresh, onLogin, version }: Pick<Props, 'me
         <Button disabled={busy || !role.trim()} type="submit">申请加入</Button>
       </form> : <Button onClick={onLogin}>登录后申请</Button>))}
       {error && <p role="alert" className="text-danger">{error}</p>}
+      {team.mine === 'joined' && <TeamPlanner id={team.id} slots={slots} size={members.length} recruiting={recruiting} refresh={refresh} version={version} />}
       {team.mine === 'joined' && <TeamChat team={team.id} member={member} version={version} />}
     </div>
   </section>;

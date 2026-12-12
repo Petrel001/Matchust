@@ -28,6 +28,112 @@ class CommunityTests(unittest.TestCase):
     def read(self, endpoint, user):
         return self.client.get('/api' + endpoint, headers=self.users[user]).raise_for_status().json()
 
+    def test_reciprocal_ranking_and_missing_time(self):
+        def post(user, text, slots):
+            return self.post('/plaza', user, headline=text, free_slots=slots).raise_for_status().json()['post']
+        empty = post(0, '一起参加比赛', [])
+        self.assertEqual((empty['offer_tags'], empty['seek_tags']), ([], []))
+        post(1, '我会后端，找前端', ['mon_am'])
+        post(2, '找 Python，我会 Vue', ['tue_pm'])
+        post(3, '我会 React，缺后端', [])
+        def rank():
+            data = self.post('/match/recommend', 0, offer_tags=['FastAPI'], seek_tags=['前端'],
+                             free_slots=['mon_am']).raise_for_status().json()
+            return [r for r in data['recommendations'] if not r['candidate']['is_sandbox']]
+        ranked = rank()
+        self.assertEqual([r['candidate']['avatar_seed'] for r in ranked], [self.ids[3], self.ids[2], self.ids[1]])
+        self.assertEqual(ranked[0]['score_a_to_b'], 1)
+        self.assertEqual(ranked[0]['score_b_to_a'], 1)
+        self.assertEqual(ranked[-1]['overall_score'], 0)
+        self.assertFalse(ranked[0]['common_slots'])
+        better = post(2, '我会 JavaScript，找 Python', ['mon_am', 'mon_am'])
+        ranked = rank()
+        self.assertEqual(len(ranked), 3)
+        self.assertEqual(ranked[0]['candidate']['id'], better['id'])
+        self.assertEqual(len(ranked[0]['common_slots']), 1)
+
+    def test_idf_by_author_and_load_from_real_invites(self):
+        def publish(i, skill):
+            return self.post('/plaza', i, headline='Map', offer_tags=[skill], seek_tags=['Python']).json()['post']
+        publish(1, 'Vue')
+        publish(2, 'React')
+        designer = publish(3, 'Figma')
+        def rank():
+            items = self.post('/match/recommend', 0, offer_tags=['后端'], seek_tags=['UI', 'React']).json()['recommendations']
+            return [item for item in items if item['candidate']['avatar'] and not item['candidate']['is_sandbox']]
+        first = rank()[0]
+        self.assertEqual(first['candidate']['id'], designer['id'])
+        self.assertGreater(first['score_a_to_b'], 0.5)
+        publish(1, 'Vue')
+        self.assertEqual(first['score_a_to_b'], rank()[0]['score_a_to_b'])
+        ticket = self.post('/contracts', 2, candidate_id=designer['id'], user_intent={}, slot_label='Friday',
+                           midpoint_location='Library', overall_score=0, relation_type='', initial_message='Hi').raise_for_status().json()
+        loaded = rank()
+        self.assertNotEqual(loaded[0]['candidate']['id'], designer['id'])
+        self.assertEqual(loaded[-1]['overall_score'], first['overall_score'])
+        self.post('/contracts/' + ticket['id'] + '/decision', 3, action='decline').raise_for_status()
+        self.assertEqual(rank()[0]['candidate']['id'], designer['id'])
+
+    def test_global_assignment_invite_and_votes(self):
+        team = self.post('/teams', 0, title='Map', capacity=3, role='设计', description='缺前端和后端').json()['id']
+        root = '/teams/' + team
+        def plan(i=0):
+            return self.read(root + '/plan', i)
+        def vote(i, slots):
+            return self.post(root + '/votes', i, slots=slots).raise_for_status()
+        def meeting(i, slot):
+            return self.post(root + '/meeting', i, slot=slot)
+        self.assertEqual(plan()['picks'], [])
+        for user, offer in [(1, '全栈'), (1, 'React'), (2, 'Vue')]:
+            self.post('/plaza', user, headline='找设计', offer_tags=[offer]).raise_for_status()
+        picks = plan()['picks']
+        self.assertEqual({p['member']: p['role'] for p in picks},
+                         {self.ids[1]: '后端开发', self.ids[2]: '前端开发'})
+        self.assertEqual(self.post(root + '/goals', 3, goals=[]).status_code, 403)
+        for pick in picks:
+            self.post(root + '/invite/' + pick['post'], 0, role=pick['role']).raise_for_status()
+        self.assertEqual(len(self.read('/teams', 3)[0]['roster']), 1)
+        self.assertEqual(self.read('/teams', 1)[0]['mine'], 'invited')
+        self.assertEqual(self.client.get('/api' + root + '/plan', headers=self.users[1]).status_code, 403)
+        self.assertEqual(self.post(root + '/accept', 3).status_code, 409)
+        for i in (1, 2):
+            self.post(root + '/accept', i).raise_for_status()
+        self.assertNotIn('goals', plan(1))
+        self.assertEqual(self.post(root + '/votes', 3, slots=[]).status_code, 403)
+        self.assertEqual(self.post(root + '/votes', 1, slots=['invalid']).status_code, 422)
+        vote(0, ['mon_am', 'tue_pm'])
+        vote(1, ['mon_am', 'mon_am'])
+        self.assertIsNone(plan(2)['mine'])
+        self.assertEqual(plan()['common'], [])
+        self.assertEqual(meeting(0, 'mon_am').status_code, 409)
+        vote(2, [])
+        self.assertEqual(plan()['submitted'], 3)
+        self.assertEqual(plan()['common'], [])
+        vote(2, ['mon_am', 'tue_pm'])
+        self.assertEqual(plan()['common'], ['mon_am'])
+        self.assertEqual(meeting(1, 'mon_am').status_code, 403)
+        meeting(0, 'mon_am').raise_for_status()
+        self.assertEqual(plan(2)['meeting'], 'mon_am')
+        vote(1, None)
+        self.assertEqual(plan()['common'], [])
+        self.post(root + '/leave', 1).raise_for_status()
+        meeting(0, 'tue_pm').raise_for_status()
+        meeting(0, None).raise_for_status()
+        self.assertIsNone(plan()['meeting'])
+        self.post(root + '/leave', 2).raise_for_status()
+        self.assertEqual(plan()['submitted'], 1)
+
+    def test_invite_races_for_one_seat(self):
+        team = self.post('/teams', 0, title='Test', capacity=2, role='后端', description='招前端').json()['id']
+        root = '/teams/' + team
+        for user in (1, 2):
+            post = self.post('/plaza', user, headline='我会 React').json()['post']
+            self.post(root + '/invite/' + post['id'], 0, role='前端开发').raise_for_status()
+        with ThreadPoolExecutor(2) as pool:
+            attempts = list(pool.map(lambda i: self.post(root + '/accept', i), (1, 2)))
+        self.assertEqual(sorted(r.status_code for r in attempts), [200, 409])
+        self.assertEqual(len(self.read('/teams', 3)[0]['roster']), 2)
+
     def test_existing_profile_upgrade(self):
         original = self.read('/profile', 0)
         with db._conn() as conn:

@@ -1,4 +1,5 @@
 """Competition teams with captain approval and member-only group chat."""
+import json
 import time
 import uuid
 from typing import Annotated, Literal
@@ -7,6 +8,9 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, StringConstraints
 
 from app import db
+from app.data.hust_sandbox import SLOT_LABELS
+from app.matcher.slm_engine import ROLE_NAMES, roles
+from app.matcher.team_fit import shortlist
 from app.profiles import Member, Owner
 from app.realtime import notify
 
@@ -125,7 +129,8 @@ def leave(team: str, member: Member):
             raise HTTPException(409, '队长可以暂停招募，不能直接退队')
         if not conn.execute('DELETE FROM roster WHERE team=? AND member=?', (team, member)).rowcount:
             raise HTTPException(409, '已退出')
-        notify(conn, info['captain'], 'team', team, f"{info['title']} 的名单有变动")
+        conn.execute('DELETE FROM team_votes WHERE team=? AND member=?', (team, member))
+        broadcast(conn, team, member, f"{info['title']} 的名单有变动")
         notify(conn, member, 'team', team, '', False)
     return {'ok': True}
 
@@ -159,4 +164,146 @@ def send(team: str, req: Message, member: Member):
         conn.execute('INSERT INTO team_messages(team,member,content,created) VALUES(?,?,?,?)',
                      (team, member, req.content, int(time.time())))
         broadcast(conn, team, member, f"{get_team(conn, team)['title']} 有新群消息")
+    return {'ok': True}
+
+
+class Goals(BaseModel):
+    goals: list[str] = Field(max_length=len(ROLE_NAMES))
+
+
+class Vote(BaseModel):
+    slots: list[str] | None = Field(default=None, max_length=21)
+
+
+class Meeting(BaseModel):
+    slot: str | None
+
+
+def require_member(conn, team, member, captain=False):
+    info = get_team(conn, team)
+    if member not in audience(conn, team) or (captain and info['captain'] != member):
+        raise HTTPException(403, '需要队长权限' if captain else '仅正式队员可访问')
+    return info
+
+
+def schedule(conn, team, member):
+    size = len(audience(conn, team))
+    votes = {r['member']: set(json.loads(r['slots'])) for r in conn.execute('''
+        SELECT v.member,v.slots FROM team_votes v JOIN roster r ON v.team=r.team AND v.member=r.member
+        WHERE v.team=? AND r.status='joined' ''', (team,))}
+    counts = {slot: sum(slot in vote for vote in votes.values()) for slot in SLOT_LABELS}
+    ranked = sorted((slot for slot in counts if counts[slot]), key=lambda slot: -counts[slot])
+    plan = conn.execute('SELECT * FROM team_plans WHERE team=?', (team,)).fetchone()
+    return dict(mine=sorted(votes[member]) if member in votes else None, submitted=len(votes),
+                common=[s for s in ranked if counts[s] == size], meeting=plan['meeting'] if plan else None,
+                options=[dict(slot=s, count=counts[s]) for s in ranked])
+
+
+@router.get('/{team}/plan')
+def plan(team: str, member: Member):
+    with db._conn() as conn:
+        conn.execute('BEGIN')
+        info = require_member(conn, team, member)
+        data = schedule(conn, team, member)
+        if info['captain'] != member:
+            return data
+        members = audience(conn, team)
+        current = roles([row[0] for row in conn.execute("SELECT role FROM roster WHERE team=? AND status='joined'", (team,))])
+        saved = conn.execute('SELECT goals FROM team_plans WHERE team=?', (team,)).fetchone()
+        goals = json.loads(saved[0]) if saved else roles([info['description']])
+        data.update(goals=goals, choices=list(ROLE_NAMES.values()), current=current, picks=[])
+        seats = info['capacity'] - len(members)
+        if seats and not info['closed']:
+            rows = conn.execute(db._CANDIDATE_SELECT + ''' WHERE candidates.scene='team' AND candidates.is_sandbox=0
+                AND avatar_profiles.id IS NOT NULL AND NOT EXISTS
+                (SELECT 1 FROM roster WHERE team=? AND member=candidates.avatar_seed)
+                ORDER BY candidates.rowid DESC''', (team,))
+            data['picks'] = shortlist(goals, current, map(db._row_to_candidate, rows), seats, set(data['common']))
+        return data
+
+
+@router.post('/{team}/goals')
+def goals(team: str, req: Goals, member: Member):
+    if not set(req.goals).issubset(ROLE_NAMES.values()):
+        raise HTTPException(422, '请选择有效分工')
+    with db._conn() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        require_member(conn, team, member, True)
+        conn.execute('''INSERT INTO team_plans(team, goals) VALUES(?,?) ON CONFLICT(team)
+                     DO UPDATE SET goals=excluded.goals''', (team, json.dumps(list(dict.fromkeys(req.goals)))))
+        notify(conn, member, 'team', team, '', False)
+    return {'ok': True}
+
+
+@router.post('/{team}/votes')
+def vote(team: str, req: Vote, member: Member):
+    if not set(req.slots or []).issubset(SLOT_LABELS):
+        raise HTTPException(422, '无效时段')
+    with db._conn() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        require_member(conn, team, member)
+        conn.execute('DELETE FROM team_votes WHERE team=? AND member=?', (team, member))
+        if req.slots is not None:
+            conn.execute('INSERT INTO team_votes VALUES(?,?,?)', (team, member, json.dumps(sorted(set(req.slots)))))
+        for person in audience(conn, team):
+            notify(conn, person, 'team', team, '', False)
+    return {'ok': True}
+
+
+@router.post('/{team}/meeting')
+def meeting(team: str, req: Meeting, member: Member):
+    with db._conn() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        info = require_member(conn, team, member, True)
+        if req.slot is not None and req.slot not in schedule(conn, team, member)['common']:
+            raise HTTPException(409, '请选择全员都有空的时段')
+        conn.execute('''INSERT INTO team_plans(team,goals,meeting) VALUES(?,?,?) ON CONFLICT(team)
+                     DO UPDATE SET meeting=excluded.meeting''', (team, json.dumps(roles([info['description']])), req.slot))
+        text = '例会定于' + SLOT_LABELS[req.slot] if req.slot else '已取消例会'
+        broadcast(conn, team, member, f"{info['title']} {text}")
+    return {'ok': True}
+
+
+@router.post('/{team}/invite/{post}')
+def invite(team: str, post: str, req: Role, member: Member):
+    with db._conn() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        info = require_member(conn, team, member, True)
+        row = conn.execute(db._CANDIDATE_SELECT + """ WHERE candidates.id=? AND candidates.scene='team'
+            AND candidates.is_sandbox=0 AND avatar_profiles.id IS NOT NULL""", (post,)).fetchone()
+        if not row or req.role not in roles(json.loads(row['offer_tags'])):
+            raise HTTPException(409, '该需求不适合此分工')
+        target = row['avatar_seed']
+        if info['closed'] or len(audience(conn, team)) >= info['capacity']:
+            raise HTTPException(409, '招募已暂停或队伍已满')
+        if not conn.execute("INSERT OR IGNORE INTO roster VALUES(?,?,?,'invited')", (team, target, req.role)).rowcount:
+            raise HTTPException(409, '成员已在队伍或邀请列表中')
+        notify(conn, target, 'team', team, f"{info['title']} 邀请你加入 · {req.role}")
+        notify(conn, member, 'team', team, '', False)
+    return {'ok': True}
+
+
+@router.post('/{team}/accept')
+def accept(team: str, member: Member):
+    with db._conn() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        info = get_team(conn, team)
+        if info['closed'] or len(audience(conn, team)) >= info['capacity']:
+            raise HTTPException(409, '招募已暂停或队伍已满')
+        if not conn.execute("UPDATE roster SET status='joined' WHERE team=? AND member=? AND status='invited'",
+                            (team, member)).rowcount:
+            raise HTTPException(409, '没有待接受的邀请')
+        broadcast(conn, team, member, f"{info['title']} 有新成员加入")
+    return {'ok': True}
+
+
+@router.post('/{team}/cancel/{target}')
+def cancel_invite(team: str, target: str, member: Member):
+    with db._conn() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        info = require_member(conn, team, member, True)
+        if not conn.execute("DELETE FROM roster WHERE team=? AND member=? AND status='invited'", (team, target)).rowcount:
+            raise HTTPException(409, '邀请已处理')
+        notify(conn, target, 'team', team, f"{info['title']} 已撤回邀请")
+        notify(conn, member, 'team', team, '', False)
     return {'ok': True}

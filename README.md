@@ -37,9 +37,10 @@
    - **我的名片**支持用昵称注册。可以选用六套剪纸头像，在预制基础上调整发型、衣领、眼镜和配色，也可以上传照片。头像存入后端，当前浏览器保留编辑凭据。改头像后，已发布的需求和相关行程卡也会更新。
    - **我的约定**支持两张注册名片互发邀请、接受、婉拒、撤回及成局后聊天。访客帖与示例名片用于模拟体验。
 
-2. **双向互惠配对小模型（`Matchust-SLM`）+ 纳什公平分配（`NSW`）**
-   - **打破对称向量检索局限**：传统双塔余弦相似度 $\cos(e_A, e_B)$ 往往会误推“两个纯后端互撞”，而漏召回“后端寻 UI 设计 vs UI 设计寻后端”的互补搭档。Matchust 显式构建非对称槽位 `[OFFER]` / `[SEEK]` / `[BOUNDARY]`，解耦评估 $P(A \to B)$、$P(B \to A)$ 与相处边界融洽度。
-   - **缓解组队广场“单邀锁死”拥堵**：引入容量约束的纳什社会福利（Nash Social Welfare）全局图匹配思想，抑制稀缺角色被扎堆锁死带来的长尾落单现象（内置「算法评测」页面提供单对盲测与百人组队仿真对比）。
+2. **双向需求匹配与多人组队**
+   - 发布需求时分别填写「我能提供」和「希望对方提供」。系统按注册用户提供的技能计算稀缺度，结合双方需求覆盖、共同空档、协作风格和待处理邀请数排序。详见[计算方法](docs/ARCHITECTURE.md)。
+   - 队长在「智能补位」选择角色，系统从公开组队帖中为多个空缺同时挑选不同人选。点击「邀请入队」，对方可在消息中心接受或婉拒。
+   - 队员在「每周共同空档」投票，队长可选定全员都方便的时段，改期和取消会通知全队。
 
 3. **冰岩开放平台（`open.bingyan.net`）深度融合与零隐私课表**
    - **零知识空闲掩码**：调用 `GET /v1/schedule/days` 后仅在内存中即时提取 `7 × 3` 二进制空闲时段掩码，**原始课程名称、教师与上课教室即刻丢弃，绝不落盘或对外展示**。
@@ -57,7 +58,7 @@ Matchust/
 │   │   ├── schemas.py                   # Pydantic 请求与响应数据模型
 │   │   ├── data/hust_sandbox.py         # 华科四场景沙盒池与跨校区折中地点规则
 │   │   ├── integrations/bingyan_client.py # 冰岩开放平台异步客户端与零知识课表转换
-│   │   └── matcher/slm_engine.py        # 双向互惠评分引擎、NSW 公平分配与广场仿真
+│   │   └── matcher/slm_engine.py        # 双向需求覆盖、负载排序与广场仿真
 │   ├── training/
 │   │   ├── generate_synthetic_data.py   # Teacher Multi-Agent 预期对齐数据蒸馏脚本
 │   │   └── train_match_slm.py           # 基于 BAAI/bge-reranker-v2-m3 的多头双向微调脚本
@@ -154,9 +155,9 @@ python train_match_slm.py --data_path ./HUST-CoMatch-8K.jsonl --output_dir ./che
    - **My Card (`我的名片`)** lets students register a nickname, choose from six paper-cut portraits, change their hair, collar, glasses and colors, or upload a photo. The server stores the avatar and the registering browser keeps the editing credential. Existing posts and related tickets show the updated portrait.
    - **My Contracts** lets registered profiles send, accept, decline and withdraw invitations. Chat and the meetup code unlock after acceptance.
 
-2. **Reciprocal Small Language Model (`Matchust-SLM`) + Nash Social Welfare (`NSW`)**
-   - **Beyond Symmetric Cosine Similarity**: Standard bi-encoder embeddings $\cos(e_A, e_B)$ frequently misfire on complementary requests (e.g., matching *Backend seeking UI* with another *Backend seeking UI*, while missing *UI seeking Backend*). Matchust serializes asymmetric `[OFFER]`, `[SEEK]`, and `[BOUNDARY]` slots to model $P(A \to B)$, $P(B \to A)$, and collaboration harmony independently.
-   - **Mitigating Plaza Head-of-Line Blocking**: Applies capacity-aware Nash Social Welfare principles across the bilateral compatibility matrix to prevent popular scarce roles (e.g., designers/frontend) from locking up all invites and leaving long-tail students stranded. Live benchmarks are built into the **Algorithm Lab (`算法评测`)** tab.
+2. **Reciprocal ranking and team coordination**
+   - Rankings use author-level inverse document frequency, two-way coverage, schedule overlap, collaboration preferences and pending invitations. [Algorithm details](docs/ARCHITECTURE.md) explain the scoring and limits.
+   - Captains can invite candidates from registered students’ public posts. A constrained assignment maximizes role coverage before total fit. Members vote on weekly meeting times and receive schedule updates.
 
 3. **Deep Integration with Bingyan Open Platform (`open.bingyan.net`)**
    - **Zero-Knowledge Schedule Mask**: Fetches `/v1/schedule/days` and immediately converts schedules in memory into a `7 × 3` binary availability bitmask—**course names and classroom locations are discarded immediately and never stored or shared**.
@@ -174,7 +175,7 @@ Matchust/
 │   │   ├── schemas.py                   # Pydantic request/response models
 │   │   ├── data/hust_sandbox.py         # HUST 4-scene sandbox pool & campus midpoints
 │   │   ├── integrations/bingyan_client.py # Async Bingyan Open Platform client & ZK bitmask
-│   │   └── matcher/slm_engine.py        # Bilateral scorer, NSW allocation & plaza simulator
+│   │   └── matcher/slm_engine.py        # Reciprocal ranking and plaza simulation
 │   ├── training/
 │   │   ├── generate_synthetic_data.py   # Multi-agent Teacher LLM distillation data generator
 │   │   └── train_match_slm.py           # Multi-head cross-encoder fine-tuning script (PyTorch)

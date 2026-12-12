@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import math
 import random
+import re
 import time
+from collections import Counter
 from typing import Dict, List, Optional, Set, Tuple
 
 import numpy as np
@@ -31,21 +33,23 @@ from app.schemas import (
 
 # Concept groups for the current reciprocal rule-based scorer.
 CONCEPT_GROUPS: Dict[str, List[str]] = {
-    "backend": ["后端", "python", "go", "java", "fastapi", "数据库", "服务端", "c++", "全栈"],
+    "backend": ["后端", "python", "golang", "node.js", "go", "java", "fastapi", "数据库", "服务端", "c++", "全栈"],
     "ai_ml": ["ai", "模型", "算法", "大模型", "agent", "算力", "训练", "微调", "机器学习", "深度学习"],
-    "frontend": ["前端", "react", "vue", "next", "ts", "typescript", "h5", "移动端", "小程序", "web", "全栈"],
+    "frontend": ["前端", "react", "vue", "css", "html", "next", "ts", "typescript", "h5", "移动端", "客户端", "安卓", "javascript", "ios", "小程序", "web", "全栈"],
     "design": ["ui", "设计", "figma", "交互", "动效", "视觉", "海报", "可视化", "canvas", "原型"],
     "product": ["产品", "ppt", "路演", "答辩", "调研", "商业", "运营", "文档"],
     "hardware_math": ["硬件", "嵌入式", "数模", "数学建模", "latex", "数据分析"],
     "bm_beginner": ["新手", "萌新", "菜鸟", "养生", "出汗", "入门", "轻松", "不嫌弃", "初级", "结伴进局"],
-    "bm_mentor": ["老带新", "陪练", "高远球", "带萌新", "两把拍子", "新手偏进阶"],
+    "bm_mentor": ["老带新", "陪练", "高远球", "带萌新", "带新手", "两把拍子", "新手偏进阶"],
     "bm_pro": ["高阶", "竞技", "院队", "扣杀", "暴汗对抗", "4级", "4.5", "双打轮转", "不接新手"],
     "running": ["夜跑", "配速", "跑步", "操场"],
-    "study_quiet": ["静音", "不闲聊", "不玩手机", "番茄钟", "互相监督", "准时到馆", "1037wiki", "刷题"],
-    "study_chat": ["边学边聊", "话痨", "讲题", "喝奶茶", "随时讨论", "情绪价值"],
+    "study_quiet": ["静音", "安静", "不闲聊", "不玩手机", "番茄钟", "互相监督", "准时到馆", "1037wiki", "刷题"],
+    "study_chat": ["边学边聊", "讨论", "话痨", "讲题", "喝奶茶", "随时讨论", "情绪价值"],
     "course_signals": ["信号与系统", "信号", "拉普拉斯"],
     "course_net": ["计算机网络", "计网", "协议"],
-    "course_math": ["微积分", "概率论", "高数", "线代", "复变"],
+    "course_math": ["微积分", "高数"],
+    "course_probability": ["概率论", "概率"],
+    "course_algebra": ["线代", "线性代数"],
     "course_phy": ["大学物理", "大物", "电磁"],
     "casual_food": ["拼饭", "烤鱼", "干锅", "食堂", "探店", "干饭", "吃饭"],
     "casual_walk": ["徒步", "喻家山", "摄影", "胶片", "散心", "慢节奏"],
@@ -69,13 +73,57 @@ SOCIAL_SCALE: Dict[str, int] = {
 }
 
 
+ROLE_NAMES = {
+    'backend': '后端开发', 'frontend': '前端开发', 'design': 'UI与交互设计',
+    'ai_ml': 'AI模型与算法', 'product': '产品与路演', 'hardware_math': '硬件与数模',
+}
+
+
+def _keyword(word: str) -> str:
+    escaped = re.escape(word)
+    return rf'(?<![a-z0-9]){escaped}(?![a-z0-9])' if word.isascii() else escaped
+
+
+PATTERNS = {key: re.compile('|'.join(map(_keyword, words))) for key, words in CONCEPT_GROUPS.items()}
+
+
 def _extract_concepts(tags: List[str]) -> Set[str]:
-    joined = " ".join(tags).lower()
-    found: Set[str] = set()
-    for concept, keywords in CONCEPT_GROUPS.items():
-        if any(kw in joined for kw in keywords):
-            found.add(concept)
-    return found
+    joined = ' '.join(tags).casefold()
+    return {key for key, pattern in PATTERNS.items() if pattern.search(joined)}
+
+
+def roles(tags):
+    concepts = _extract_concepts(tags)
+    return [name for key, name in ROLE_NAMES.items() if key in concepts]
+
+
+def features(tags):
+    # Keep exact custom tags (e.g. Rust) even if the vocabulary has no synonym.
+    result = set()
+    for tag in tags:
+        value = ''.join(tag.casefold().split())
+        if value:
+            result.update(_extract_concepts([tag]) or {value})
+    return result
+
+
+def corpus_weights(pool):
+    # One document per registered author. Demo records never change live weights.
+    documents = {}
+    for candidate in pool:
+        if candidate.avatar and not candidate.is_sandbox:
+            documents.setdefault(candidate.avatar_seed, set()).update(features(candidate.offer_tags))
+    df = Counter(term for doc in documents.values() for term in doc)
+    df[None] = 0
+    return {term: 1 + math.log((1 + len(documents)) / (1 + count)) for term, count in df.items()}
+
+
+def coverage(wanted, available, weights):
+    if not wanted:
+        return 0.5
+    def mass(items):
+        return math.fsum(weights.get(item, weights.get(None, 1.0)) for item in items)
+    return mass(wanted & available) / mass(wanted)
 
 
 def _char_ngrams(text: str) -> Dict[str, float]:
@@ -93,24 +141,18 @@ def _char_ngrams(text: str) -> Dict[str, float]:
 
 
 def compute_baseline_cosine(text_a: str, text_b: str) -> float:
-    """
-    Standard symmetric bi-encoder / lexical embedding cosine similarity.
-    Deliberately illustrates why symmetric cosine fails on complementary matching:
-    'Backend seeking UI' vs 'Backend seeking UI' gets ~0.92,
-    while 'Backend seeking UI' vs 'UI seeking Backend' gets ~0.35-0.48!
-    """
+    """Cosine of character n-gram counts for the lab's lexical baseline."""
     va = _char_ngrams(text_a)
     vb = _char_ngrams(text_b)
     if not va or not vb:
-        return 0.15
+        return 0.0
     dot = sum(val * vb.get(k, 0.0) for k, val in va.items())
     norm_a = math.sqrt(sum(v * v for v in va.values()))
     norm_b = math.sqrt(sum(v * v for v in vb.values()))
     if norm_a == 0 or norm_b == 0:
-        return 0.15
+        return 0.0
     raw = dot / (norm_a * norm_b)
-    # Calibrate to typical embedding range [0.18, 0.96]
-    return round(min(0.96, max(0.18, 0.22 + raw * 0.78)), 4)
+    return round(raw, 4)
 
 
 def parse_natural_intent(text: str, scene_hint: Optional[SceneType] = None) -> ParseIntentResponse:
@@ -132,74 +174,25 @@ def parse_natural_intent(text: str, scene_hint: Optional[SceneType] = None) -> P
     boundary_tags: List[str] = []
 
     if scene == SceneType.team:
-        # Heuristic offer vs seek split around "找/缺/求/需要/搭档"
-        split_idx = len(text)
-        for sep in ["找", "缺", "求", "需要", "想搭", "寻"]:
-            idx = text.find(sep)
-            if idx != -1 and idx < split_idx:
-                split_idx = idx
-        offer_part = text[:split_idx].lower()
-        seek_part = text[split_idx:].lower() if split_idx < len(text) else low
-
-        role_map = [
-            (["后端", "python", "go", "java", "fastapi"], "后端开发"),
-            (["模型", "ai", "算法", "算力", "agent", "训练"], "AI模型与算力"),
-            (["前端", "react", "vue", "next", "h5"], "前端React"),
-            (["ui", "设计", "审美", "figma", "视觉", "交互"], "UI与交互设计"),
-            (["产品", "ppt", "路演", "答辩"], "产品与路演"),
-            (["硬件", "嵌入式", "数模"], "硬件/数模"),
-        ]
-        for kws, label in role_map:
-            if any(k in offer_part for k in kws):
-                offer_tags.append(label)
-            if any(k in seek_part for k in kws):
-                seek_tags.append(label)
-        if not offer_tags:
-            offer_tags = ["后端开发", "AI模型与算力"]
-        if not seek_tags:
-            seek_tags = ["前端React", "UI与交互设计"]
-
-    elif scene == SceneType.badminton:
-        if any(k in low for k in ["高阶", "竞技", "扣杀", "4级", "院队"]):
-            offer_tags = ["羽球高阶竞技", "暴汗对抗"]
-            seek_tags = ["羽球高阶竞技", "暴汗对抗"]
-        elif any(k in low for k in ["带新手", "老带新", "陪练"]):
-            offer_tags = ["羽毛球老带新", "脾气好不嫌弃"]
-            seek_tags = ["羽毛球新手", "准时不鸽"]
-        elif any(k in low for k in ["夜跑", "跑步"]):
-            offer_tags = ["夜跑打卡", "守时靠谱"]
-            seek_tags = ["夜跑打卡", "互相监督"]
-        else:
-            offer_tags = ["羽毛球新手", "养生出汗", "脾气好不嫌弃"]
-            seek_tags = ["羽毛球新手", "养生出汗", "结伴进局"]
-
-    elif scene == SceneType.study:
-        courses = [
-            (["信号"], "信号与系统"),
-            (["计网", "网络"], "计算机网络"),
-            (["微积分", "概率", "高数"], "微积分与概率论"),
-            (["大物", "物理"], "大学物理"),
-        ]
-        for kws, cname in courses:
-            if any(k in low for k in kws):
-                offer_tags.append(cname)
-        if any(k in low for k in ["边学边聊", "讨论", "讲题", "话痨"]):
-            offer_tags.append("边学边聊")
-            seek_tags = ["边学边聊", "互相讲题"]
-        else:
-            offer_tags.extend(["静音自习", "准时到馆"])
-            seek_tags = ["静音自习", "不闲聊", "互相监督"]
-
-    else:  # casual
-        if any(k in low for k in ["徒步", "喻家山", "摄影", "散心"]):
-            offer_tags = ["喻家山徒步", "周末散心"]
-            seek_tags = ["喻家山徒步", "好相处"]
-        elif any(k in low for k in ["咖啡", "独立开发", "ai产品", "科技"]):
-            offer_tags = ["AI产品交流", "咖啡闲聊"]
-            seek_tags = ["独立开发", "同好交流"]
-        else:
-            offer_tags = ["拼饭AA", "不尬聊"]
-            seek_tags = ["拼饭AA", "事完即散"]
+        # Direction can change more than once, e.g. 找设计，我会 React，还缺后端.
+        seeking = False
+        for chunk in re.split(r'(我会|我能|我做|我负责|擅长|提供|已有|寻找|想找|招募|需要|希望对方|找|缺|求|招)', low):
+            if chunk in {'我会', '我能', '我做', '我负责', '擅长', '提供', '已有'}:
+                seeking = False
+            elif chunk in {'寻找', '想找', '招募', '需要', '希望对方', '找', '缺', '求', '招'}:
+                seeking = True
+            elif chunk:
+                (seek_tags if seeking else offer_tags).extend(roles([chunk]))
+    else:
+        prefixes = {SceneType.study: ('course_', 'study_'), SceneType.badminton: ('bm_', 'running'),
+                    SceneType.casual: ('casual_',)}[scene]
+        for key, words in CONCEPT_GROUPS.items():
+            if key.startswith(prefixes) and (match := PATTERNS[key].search(low)):
+                offer_tags.append(match.group())
+        seek_tags = offer_tags.copy()
+        if scene == SceneType.badminton and 'bm_mentor' in _extract_concepts(offer_tags):
+            offer_tags = ['陪练']
+            seek_tags = ['新手']
 
     # Extract boundaries, commitment, social style
     commitment = "认真投入"
@@ -227,7 +220,7 @@ def parse_natural_intent(text: str, scene_hint: Optional[SceneType] = None) -> P
 
     if any(k in low for k in ["不鸽", "不咕", "准时", "靠谱"]):
         boundary_tags.append("准时不鸽")
-    if any(k in low for k in ["事完即散", "打完就散", "吃完各回", "单次"]) or not boundary_tags:
+    if any(k in low for k in ["事完即散", "打完就散", "吃完各回", "单次"]):
         boundary_tags.append("事完即散")
     if "aa" in low:
         boundary_tags.append("AA制")
@@ -249,96 +242,23 @@ def parse_natural_intent(text: str, scene_hint: Optional[SceneType] = None) -> P
     )
 
 
-def _directed_fulfillment(
-    seeker_seek: Set[str],
-    provider_offer: Set[str],
-    seeker_offer: Set[str],
-    scene: SceneType,
-) -> Tuple[float, str, List[str]]:
-    """
-    Core Asymmetric Cross-Attention Proxy:
-    Computes how well Provider's OFFER satisfies Seeker's SEEK (P(Seeker likes Provider)).
-    Handles both Complementary (Team) and Homophilous/Mentor (Badminton/Study/Casual) topologies.
-    """
-    signals: List[str] = []
-
-    if scene == SceneType.team:
-        if not seeker_seek:
-            return 0.72, "异质技能互补", ["通用协作意愿匹配"]
-        direct_hits = seeker_seek & provider_offer
-        overlap_ratio = len(direct_hits) / max(1, len(seeker_seek))
-
-        # Check role collision (both offer the exact same primary tech role and neither offers what the other seeks!)
-        same_offer_overlap = len(seeker_offer & provider_offer) / max(1, len(seeker_offer | provider_offer))
-        if overlap_ratio >= 0.5:
-            score = 0.78 + 0.20 * overlap_ratio
-            signals.append(f"供需精准命中（供给覆盖诉求 {int(overlap_ratio * 100)}%）")
-            return min(0.98, score), "异质技能互补", signals
-        elif overlap_ratio > 0:
-            score = 0.62 + 0.18 * overlap_ratio
-            signals.append("部分核心技能互补")
-            return score, "异质技能互补", signals
-        elif same_offer_overlap >= 0.45:
-            # Classic embedding trap: identical roles colliding!
-            signals.append("角色严重重叠（双方提供同一技能，缺乏互补闭环）")
-            return 0.24, "存在预期冲突", signals
-        else:
-            signals.append("技能栈方向偏离核心诉求")
-            return 0.36, "存在预期冲突", signals
-
-    if scene == SceneType.badminton:
-        # Detect pro vs beginner mismatch!
-        seeker_wants_pro = "bm_pro" in seeker_seek
-        seeker_is_beginner = "bm_beginner" in seeker_offer or "bm_beginner" in seeker_seek
-        provider_is_pro = "bm_pro" in provider_offer
-        provider_is_mentor = "bm_mentor" in provider_offer
-        provider_is_beginner = "bm_beginner" in provider_offer
-
-        if seeker_is_beginner and provider_is_pro and not provider_is_mentor:
-            signals.append("水平严重断层（高阶竞技局明确不接新手）")
-            return 0.16, "存在预期冲突", signals
-        if seeker_wants_pro and provider_is_beginner and not provider_is_pro:
-            signals.append("对抗强度不足（新手养生局无法满足高阶对抗需求）")
-            return 0.20, "存在预期冲突", signals
-        if seeker_is_beginner and provider_is_mentor:
-            signals.append("完美老带新结构（高阶陪练明确欢迎带萌新）")
-            return 0.93, "老带新适配", signals
-        if seeker_is_beginner and provider_is_beginner:
-            signals.append("同频新手养生局（水平对等、无压开拍）")
-            return 0.95, "同频水平对等", signals
-        if seeker_wants_pro and provider_is_pro:
-            signals.append("同级高阶对抗（拉吊扣杀强度匹配）")
-            return 0.94, "同频水平对等", signals
-
-        hits = seeker_seek & provider_offer
-        if hits:
-            return 0.86, "同频水平对等", ["运动偏好一致"]
-        return 0.58, "轻量兴趣同好", ["同属运动场景，可协调形式"]
-
-    if scene == SceneType.study:
-        seeker_quiet = "study_quiet" in seeker_seek or "study_quiet" in seeker_offer
-        provider_chat = "study_chat" in provider_offer or "study_chat" in provider_offer
-        provider_quiet = "study_quiet" in provider_offer
-
-        if seeker_quiet and provider_chat and not provider_quiet:
-            signals.append("自习风格剧烈冲突（静音自习 vs 边学边聊话痨）")
-            return 0.21, "存在预期冲突", signals
-
-        course_concepts = {"course_signals", "course_net", "course_math", "course_phy"}
-        shared_courses = (seeker_offer | seeker_seek) & provider_offer & course_concepts
-        base = 0.80 if (seeker_quiet and provider_quiet) else 0.72
-        if shared_courses:
-            base += 0.16
-            signals.append("同考核心硬课，可直接共刷 1037wiki 往年真题")
-        elif seeker_quiet and provider_quiet:
-            signals.append("双方均坚守静音番茄钟自习契约")
-        return min(0.97, base), "同频水平对等", signals
-
-    # Casual scene
-    hits = (seeker_seek | seeker_offer) & provider_offer
-    if hits:
-        return min(0.95, 0.78 + 0.08 * len(hits)), "轻量兴趣同好", ["轻兴趣主题直接命中"]
-    return 0.56, "轻量兴趣同好", ["轻松社交边界相容"]
+def _directed_fulfillment(wanted, offered, own, scene, weights):
+    if scene == SceneType.badminton and 'bm_beginner' in own and 'bm_mentor' in offered:
+        return 1.0, '老带新适配', ['新手与陪练互补']
+    if scene == SceneType.study and 'study_quiet' in wanted and 'study_chat' in offered and 'study_quiet' not in offered:
+        return 0.0, '存在预期冲突', ['静音和讨论偏好不一致']
+    if not wanted:
+        return 0.5, '需求待确认', ['未填写需求，按中性值计算']
+    if not offered:
+        return 0.5, '需求待确认', ['供给信息不全，按中性值计算']
+    hits = wanted & offered
+    ratio = coverage(wanted, offered, weights)
+    relation = '异质技能互补' if scene == SceneType.team else '同频水平对等'
+    if scene == SceneType.casual:
+        relation = '轻量兴趣同好'
+    if not hits:
+        return 0.0, '存在预期冲突', ['没有匹配到已填写的需求']
+    return ratio, relation, [f'匹配 {len(hits)}/{len(wanted)} 项，加权覆盖 {ratio:.0%}']
 
 
 def _harmony_score(
@@ -373,7 +293,7 @@ def _harmony_score(
     elif s_diff == 1:
         warning = f"沟通小提示：交流风格小幅差异（{social_a} vs {social_b}），开局花 3 分钟对齐节奏即可。"
     else:
-        warning = "边界高度一致：双方在投入度与社交电量上几乎零摩擦，可直接签发单次轻契约。"
+        warning = "边界高度一致：双方填写的投入度和交流偏好一致。"
 
     return harmony, warning
 
@@ -390,23 +310,26 @@ def score_bilateral_pair(
     b_bound: List[str],
     b_commit: str,
     b_social: str,
+    weights=None,
 ) -> Dict:
     t0 = time.perf_counter()
 
-    c_a_offer = _extract_concepts(a_offer)
-    c_a_seek = _extract_concepts(a_seek)
-    c_b_offer = _extract_concepts(b_offer)
-    c_b_seek = _extract_concepts(b_seek)
+    c_a_offer = features(a_offer)
+    c_a_seek = features(a_seek)
+    c_b_offer = features(b_offer)
+    c_b_seek = features(b_seek)
 
-    p_a_to_b, rel_ab, sig_ab = _directed_fulfillment(c_a_seek, c_b_offer, c_a_offer, scene)
-    p_b_to_a, rel_ba, sig_ba = _directed_fulfillment(c_b_seek, c_a_offer, c_b_offer, scene)
+    p_a_to_b, rel_ab, sig_ab = _directed_fulfillment(c_a_seek, c_b_offer, c_a_offer, scene, weights or {})
+    p_b_to_a, rel_ba, sig_ba = _directed_fulfillment(c_b_seek, c_a_offer, c_b_offer, scene, weights or {})
     harmony, friction_warning = _harmony_score(a_commit, a_social, a_bound, b_commit, b_social, b_bound)
 
-    # Geometric mean enforces strict reciprocity: both sides MUST be satisfied!
-    reciprocal_geom = math.sqrt(max(0.01, p_a_to_b) * max(0.01, p_b_to_a))
-    overall = round(min(0.99, max(0.08, reciprocal_geom * (0.42 + 0.58 * harmony))), 4)
+    # Geometric mean gives zero to an explicit miss in either direction.
+    reciprocal_geom = math.sqrt(p_a_to_b * p_b_to_a)
+    overall = round(min(0.99, max(0.0, reciprocal_geom * (0.42 + 0.58 * harmony))), 4)
 
-    if overall < 0.48 or "存在预期冲突" in (rel_ab, rel_ba) or harmony < 0.45:
+    if "需求待确认" in (rel_ab, rel_ba) and "存在预期冲突" not in (rel_ab, rel_ba):
+        relation_type = "需求待确认"
+    elif overall < 0.48 or "存在预期冲突" in (rel_ab, rel_ba) or harmony < 0.45:
         relation_type = "存在预期冲突"
     elif "老带新适配" in (rel_ab, rel_ba):
         relation_type = "老带新适配"
@@ -430,7 +353,7 @@ def score_bilateral_pair(
         "relation_type": relation_type,
         "baseline_cosine": baseline_cosine,
         "friction_warning": friction_warning,
-        "signals": list(dict.fromkeys(sig_ab + sig_ba)),
+        "signals": ["对方满足你：" + sig_ab[0], "你满足对方：" + sig_ba[0]],
         "latency_ms": elapsed_ms,
     }
 
@@ -524,21 +447,24 @@ def recommend_candidates(
     candidates: List[CandidateProfile],
     live_badminton: Optional[List[LinkedResource]] = None,
     live_wiki: Optional[List[LinkedResource]] = None,
+    pending=None,
 ) -> Tuple[Dict[str, int | float | str], List[MatchRecommendation]]:
     t_start = time.perf_counter()
     scene_pool = [c for c in candidates if c.scene == intent.scene]
-    user_slots = set(intent.free_slots)
+    weights = corpus_weights(scene_pool)
+    user_slots = set(intent.free_slots) & SLOT_LABELS.keys()
 
     results: List[MatchRecommendation] = []
     time_feasible_count = 0
 
     for cand in scene_pool:
-        common = [s for s in cand.free_slots if s in user_slots]
+        shared = set(cand.free_slots) & user_slots
+        common = [s for s in SLOT_LABELS if s in shared]
         if common:
             time_feasible_count += 1
         if common:
             slot_label = SLOT_LABELS.get(common[0], common[0])
-        elif cand.free_slots:
+        elif user_slots and cand.free_slots:
             first_slot = cand.free_slots[0]
             slot_label = f"需微调时间（对方空窗：{SLOT_LABELS.get(first_slot, first_slot)}）"
         else:
@@ -556,15 +482,17 @@ def recommend_candidates(
             b_bound=cand.boundary_tags,
             b_commit=cand.commitment_level,
             b_social=cand.social_style,
+            weights=weights,
         )
 
         # Time feasibility factor
-        time_factor = 1.0 if common else 0.72
+        known = bool(user_slots and set(cand.free_slots) & SLOT_LABELS.keys())
+        time_factor = (0.94 + 0.02 * min(3, len(common))) if common else (0.65 if known else 0.90)
         final_overall = round(min(0.99, sc["overall_score"] * time_factor), 4)
 
-        # Nash Social Welfare (NSW) congestion-aware adjustment:
-        # Gently penalizes heavily overloaded popular nodes (popularity_load >= 4) so long-tail compatible matches surface!
-        congestion_penalty = 1.0 / (1.0 + 0.045 * max(0, cand.popularity_load - 1))
+        # Marginal log utility decreases with the recipient's pending requests.
+        load = cand.popularity_load if cand.is_sandbox else (pending or {}).get(cand.avatar_seed, 0)
+        congestion_penalty = math.log1p(1 / (1 + load)) / math.log(2)
         nsw_score = round(final_overall * congestion_penalty, 4)
 
         midpoint, midpoint_note = get_fair_midpoint(intent.campus, cand.campus, intent.scene)
@@ -572,11 +500,11 @@ def recommend_candidates(
         why_lines: List[str] = []
         why_lines.extend(sc["signals"])
         if common:
-            why_lines.append(f"隐私空窗掩码命中 {len(common)} 个共同无课时段（首选：{SLOT_LABELS.get(common[0], common[0])}）")
-        if cand.popularity_load >= 4:
-            why_lines.append(f"NSW 拥堵提示：该同学当前待处理邀请较多（热度负载 {cand.popularity_load}），系统已平衡排序权重")
+            why_lines.append(f"找到 {len(common)} 个共同空档（首选：{SLOT_LABELS.get(common[0], common[0])}）")
         else:
-            why_lines.append(f"响应率极高：当前邀请队列轻量（负载 {cand.popularity_load}），且历史履约分 {int(cand.reliability_score * 100)}%")
+            why_lines.append('已公开时段没有交集' if known else '空档信息不全，时间待确认')
+        if load:
+            why_lines.append('按待处理邀请负载调整了排序')
 
         linked_res: Optional[LinkedResource] = None
         if intent.scene == SceneType.badminton:
@@ -590,7 +518,7 @@ def recommend_candidates(
             elif cand.linked_wiki_topic in SANDBOX_WIKI_PACKS:
                 linked_res = SANDBOX_WIKI_PACKS[cand.linked_wiki_topic]
 
-        dialogue = _build_agent_dialogue(intent, cand, slot_label, midpoint, sc["relation_type"])
+        dialogue = _build_agent_dialogue(intent, cand, slot_label, midpoint, sc["relation_type"]) if cand.is_sandbox else []
 
         results.append(
             MatchRecommendation(
@@ -614,8 +542,18 @@ def recommend_candidates(
             )
         )
 
-    # Sort by NSW congestion-adjusted reciprocal score descending
-    results.sort(key=lambda r: (r.nsw_adjusted_score, r.overall_score), reverse=True)
+    # Put evidenced matches ahead of direct conflicts. Within each group,
+    # registered profiles take priority over anonymous and demo cards.
+    results.sort(key=lambda r: (r.overall_score > 0, bool(r.candidate.avatar and not r.candidate.is_sandbox),
+                                r.nsw_adjusted_score, r.overall_score, r.candidate.id), reverse=True)
+    seen = set()
+    unique = []
+    for item in results:
+        key = item.candidate.avatar_seed if item.candidate.avatar else item.candidate.id
+        if key not in seen:
+            unique.append(item)
+            seen.add(key)
+    results = unique
     total_ms = round((time.perf_counter() - t_start) * 1000.0, 3)
 
     funnel_stats = {
@@ -625,7 +563,7 @@ def recommend_candidates(
         "recommended_count": len(results),
         "inference_total_ms": total_ms,
         "avg_pair_ms": round(total_ms / max(1, len(scene_pool)), 2),
-        "privacy_mode": "Zero-Knowledge Bitmask (仅比对空窗交集)",
+        "privacy_mode": "仅比对选定空档与公开时段",
     }
     return funnel_stats, results
 
@@ -663,8 +601,8 @@ def compare_single_pair(req: ComparePairRequest) -> ComparePairResponse:
 
     explanation = (
         f"普通向量余弦相似度只衡量文本表层重合度（{int(cos*100)}%），无法区分「同角色撞车」与「异质供需互补」；"
-        f"Matchust 双向评分分别计算 P(A→B)={int(sc['score_a_to_b']*100)}%、"
-        f"P(B→A)={int(sc['score_b_to_a']*100)}% 与边界融洽度 {int(sc['harmony_score']*100)}%，"
+        f"Matchust 分别计算需求覆盖率 A→B={int(sc['score_a_to_b']*100)}%、"
+        f"B→A={int(sc['score_b_to_a']*100)}% 与边界融洽度 {int(sc['harmony_score']*100)}%，"
         f"本次评分耗时 {sc['latency_ms']} ms，规则判定为「{sc['relation_type']}」。"
     )
 

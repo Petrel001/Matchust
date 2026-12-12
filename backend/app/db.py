@@ -71,6 +71,13 @@ def init_db() -> None:
                 team TEXT NOT NULL, member TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL,
                 PRIMARY KEY(team, member)
             );
+            CREATE TABLE IF NOT EXISTS team_plans (
+                team TEXT PRIMARY KEY, goals TEXT NOT NULL, meeting TEXT
+            );
+            CREATE TABLE IF NOT EXISTS team_votes (
+                team TEXT NOT NULL, member TEXT NOT NULL, slots TEXT NOT NULL,
+                PRIMARY KEY(team, member)
+            );
             CREATE TABLE IF NOT EXISTS team_messages (
                 id INTEGER PRIMARY KEY, team TEXT NOT NULL, member TEXT NOT NULL,
                 content TEXT NOT NULL, created INTEGER NOT NULL
@@ -296,6 +303,13 @@ def _row_to_candidate(row: sqlite3.Row) -> CandidateProfile:
         linked_wiki_topic=row["linked_wiki_topic"],
         popularity_load=int(row["popularity_load"]),
     )
+
+
+def pending_load():
+    with _conn() as conn:
+        return dict(conn.execute('''SELECT p.recipient_id, COUNT(*) FROM contract_parties p
+            JOIN contracts c ON c.id=p.contract_id WHERE c.status='pending'
+            AND p.recipient_id IS NOT NULL GROUP BY p.recipient_id'''))
 
 
 def list_candidates() -> List[CandidateProfile]:

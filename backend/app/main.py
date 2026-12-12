@@ -119,8 +119,8 @@ async def create_plaza_post(req: CreatePostRequest, owner: Owner) -> CreatePostR
         seek_tags=req.seek_tags or parsed.seek_tags,
         boundary_tags=req.boundary_tags or parsed.boundary_tags,
         free_slots=req.free_slots,
-        commitment_level=req.commitment_level or parsed.commitment_level,
-        social_style=req.social_style or parsed.social_style,
+        commitment_level=req.commitment_level if "commitment_level" in req.model_fields_set else parsed.commitment_level,
+        social_style=req.social_style if "social_style" in req.model_fields_set else parsed.social_style,
         reliability_score=1.0,
         popularity_load=1,
     )
@@ -144,9 +144,10 @@ async def create_plaza_post(req: CreatePostRequest, owner: Owner) -> CreatePostR
         intent=poster_intent,
         candidates=others,
         live_badminton=bingyan_client.live_badminton_matches if bingyan_client.is_connected else None,
+        pending=db.pending_load(),
         live_wiki=bingyan_client.live_wiki_packs if bingyan_client.is_connected else None,
     )
-    return CreatePostResponse(post=new_cand, instant_matches=recs[:3])
+    return CreatePostResponse(post=new_cand, instant_matches=[r for r in recs if r.overall_score > 0][:3])
 
 
 @app.post("/api/intent/parse", response_model=ParseIntentResponse)
@@ -168,11 +169,12 @@ async def api_recommend(intent: UserIntent, owner: Owner) -> RecommendResponse:
         intent=intent,
         candidates=pool,
         live_badminton=bingyan_client.live_badminton_matches if bingyan_client.is_connected else None,
+        pending=db.pending_load(),
         live_wiki=bingyan_client.live_wiki_packs if bingyan_client.is_connected else None,
     )
     return RecommendResponse(
         funnel_stats=funnel_stats,
-        model_name="Matchust 双向互惠规则 + 拥堵权重",
+        model_name="双向 IDF 覆盖率 · 时间交集 · 边际效用",
         recommendations=recs,
     )
 

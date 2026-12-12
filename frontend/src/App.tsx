@@ -166,7 +166,7 @@ export function App() {
         )}
 
         {activeTab === 'teams' && (
-          <TeamsView member={profile?.avatar.seed} revision={live.inbox.revision} selected={teamTarget}
+          <TeamsView slots={slots} member={profile?.avatar.seed} revision={live.inbox.revision} selected={teamTarget}
             onSelect={setTeamTarget} onLogin={() => setDrawerOpen(true)} />
         )}
 

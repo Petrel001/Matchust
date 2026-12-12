@@ -1,6 +1,6 @@
 import type { AvatarOptions } from './lib/avatar';
 import type {
-  Inbox, Notice, Team, TeamMessage,
+  Inbox, Notice, Team, TeamMessage, TeamPlan,
   BingyanStatusResponse,
   CampusZone,
   CandidateProfile,
@@ -217,6 +217,7 @@ export function endSession() {
 }
 
 export const community = {
+  plan: (team: string, signal: AbortSignal) => memberRequest<TeamPlan>(`teams/${team}/plan`, undefined, signal),
   teams: (signal: AbortSignal) => memberRequest<Team[]>('teams', undefined, signal),
   create: (data: object) => memberRequest<{ id: string }>('teams', data),
   update: (team: string, path: string, data = {}) => memberRequest(`teams/${team}/${path}`, data),
