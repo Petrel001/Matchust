@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from app.matcher.post_cache import post_vectors
 from app.matcher.local_models import ENCODER, RERANKER, model
 
 log = logging.getLogger(__name__)
@@ -68,20 +69,37 @@ class Evidence:
         return base * (1 - weight) + dense * weight
 
 
-def retrieve(intent, pool, *, rerank=False):
+def public_pair(candidate):
+    offer, seek = channels(candidate, candidate.headline)
+    if not offer and candidate.scene == 'team' and candidate.public_bio:
+        offer = split_team(candidate.public_bio)[0]
+    return offer, seek
+
+
+def retrieve(intent, pool, *, rerank=False, persist=False, intro=None):
     if not pool:
         return {}
     offer, seek = channels(intent, intent.raw_query)
+    if intro and intro.use_intro and intent.scene == 'team':
+        if not offer:
+            offer = split_team(intro.bio)[0]
+        if not seek:
+            seek = intro.seeking
     if not (offer or seek):
         return {}
     encoder = model(ENCODER)
     if not encoder:
         return {}
-    pairs = [channels(c, c.headline) for c in pool]
+    pairs = [public_pair(c) for c in pool]
     try:
-        vectors = encoder.predict([seek, offer] + [value for pair in pairs for value in pair])
+        # Keep private queries out of persistent storage and out of the public batch.
+        query = encoder.predict([seek, offer])
+        if persist:
+            vectors = post_vectors(encoder, pool, pairs)
+        else:
+            vectors = encoder.predict([value for pair in pairs for value in pair]).reshape(len(pool), 2, -1)
         # Row i is (my need vs their offer, their need vs my offer).
-        cos = np.einsum('nkd,kd->nk', vectors[2:].reshape(len(pool), 2, -1), vectors[:2])
+        cos = np.einsum('nkd,kd->nk', vectors, query)
         mask = np.asarray([[bool(seek and x), bool(offer and y)] for x, y in pairs])
         counts = mask.sum(axis=1)
         scores = (cos * mask).sum(axis=1) / counts.clip(min=1)

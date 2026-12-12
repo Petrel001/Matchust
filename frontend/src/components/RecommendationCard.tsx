@@ -101,6 +101,8 @@ export function RecommendationCard({ rec, intent, index, total, onInvite, onSkip
           {c.headline}
         </p>
 
+        {c.public_bio && <p className="mt-3 whitespace-pre-wrap break-words rounded-xl bg-canvas p-3 text-[13px] leading-6 text-ink-2"><strong className="mr-2 text-ink">自我介绍</strong>{c.public_bio}</p>}
+
         {/* 事实 */}
         {!!(c.offer_tags.length || c.seek_tags.length || c.boundary_tags.length) && <dl className="mt-5 grid grid-cols-1 @sm:grid-cols-3 gap-y-2 @sm:gap-x-5 text-[13px]">
           <Fact label="能提供" value={c.offer_tags.join(' · ') || '待沟通'} />

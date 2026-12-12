@@ -6,6 +6,7 @@ import random
 import re
 import time
 from collections import Counter
+from functools import lru_cache
 from typing import Dict, List, Optional, Set, Tuple
 
 import numpy as np
@@ -90,7 +91,11 @@ PATTERNS = {key: re.compile('|'.join(map(_keyword, words))) for key, words in CO
 
 
 def _extract_concepts(tags: List[str]) -> Set[str]:
-    joined = ' '.join(tags).casefold()
+    return _concepts(' '.join(tags).casefold())
+
+
+@lru_cache(maxsize=2048)
+def _concepts(joined):
     return {key for key, pattern in PATTERNS.items() if pattern.search(joined)}
 
 
@@ -142,6 +147,7 @@ def _char_ngrams(text: str) -> Dict[str, float]:
     return counts
 
 
+@lru_cache(maxsize=2048)
 def compute_baseline_cosine(text_a: str, text_b: str) -> float:
     """Cosine of character n-gram counts for the lab's lexical baseline."""
     va = _char_ngrams(text_a)
@@ -443,6 +449,13 @@ def _build_agent_dialogue(
     ]
 
 
+def style_adjustment(own, other):
+    """At most ±4%. Missing, flexible and mixed answers are neutral."""
+    if not own or not other:
+        return 0.0
+    return .04 * sum(a * b for a, b in zip(own, other)) / 16
+
+
 def recommend_candidates(
     intent: UserIntent,
     candidates: List[CandidateProfile],
@@ -451,17 +464,22 @@ def recommend_candidates(
     pending=None,
     semantic=True,
     rerank=None,
+    intro=None,
+    persist=False,
+    limit=None,
 ) -> Tuple[Dict[str, int | float | str], List[MatchRecommendation]]:
     t_start = time.perf_counter()
     scene_pool = [c for c in candidates if c.scene == intent.scene]
     weights = corpus_weights(scene_pool)
     if rerank is None:
         rerank = os.getenv('MATCHUST_RERANK') == '1'
-    evidence = retrieve(intent, scene_pool, rerank=rerank) if semantic else {}
+    evidence = retrieve(intent, scene_pool, rerank=rerank, persist=persist, intro=intro) if semantic else {}
+    own_style = intro.preferences() if intro else ()
     user_slots = set(intent.free_slots) & SLOT_LABELS.keys()
 
     results: List[MatchRecommendation] = []
     time_feasible_count = 0
+    best = {}
 
     for cand in scene_pool:
         shared = set(cand.free_slots) & user_slots
@@ -500,6 +518,11 @@ def recommend_candidates(
             direction = '双向' if signal.directions == 2 else '单向'
             sc['signals'].insert(0, f'{stage} · {direction}文本相似度 {signal.similarity:.2f}，仅作排序参考')
 
+        adjustment = style_adjustment(own_style, cand.style_axes)
+        if adjustment and base > 0:
+            base *= 1 + adjustment
+            sc['signals'].append('双方已允许参考协作偏好，排序微调不超过 4%')
+
         # Time feasibility factor
         known = bool(user_slots and set(cand.free_slots) & SLOT_LABELS.keys())
         time_factor = (0.94 + 0.02 * min(3, len(common))) if common else (0.65 if known else 0.90)
@@ -510,6 +533,15 @@ def recommend_candidates(
         congestion_penalty = math.log1p(1 / (1 + load)) / math.log(2)
         nsw_score = round(final_overall * congestion_penalty, 4)
 
+        # Compare every candidate before selecting a page. Keep one post per author.
+        key = cand.avatar_seed if cand.avatar else cand.id
+        rank = (final_overall > 0, bool(cand.avatar and not cand.is_sandbox), nsw_score, final_overall, cand.id)
+        if key not in best or rank > best[key][0]:
+            best[key] = (rank, cand, sc, common, slot_label, known, load, signal)
+
+    for rank, cand, sc, common, slot_label, known, load, signal in sorted(
+            best.values(), key=lambda item: item[0], reverse=True)[:limit]:
+        _, _, nsw_score, final_overall, _ = rank
         midpoint, midpoint_note = get_fair_midpoint(intent.campus, cand.campus, intent.scene)
 
         why_lines: List[str] = []
@@ -538,7 +570,7 @@ def recommend_candidates(
         results.append(
             MatchRecommendation(
                 candidate=cand,
-                semantic_similarity=round(signal.similarity, 3) if signal and base > 0 else None,
+                semantic_similarity=round(signal.similarity, 3) if signal and final_overall > 0 else None,
                 overall_score=final_overall,
                 score_a_to_b=sc["score_a_to_b"],
                 score_b_to_a=sc["score_b_to_a"],
@@ -558,18 +590,6 @@ def recommend_candidates(
             )
         )
 
-    # Put evidenced matches ahead of direct conflicts. Within each group,
-    # registered profiles take priority over anonymous and demo cards.
-    results.sort(key=lambda r: (r.overall_score > 0, bool(r.candidate.avatar and not r.candidate.is_sandbox),
-                                r.nsw_adjusted_score, r.overall_score, r.candidate.id), reverse=True)
-    seen = set()
-    unique = []
-    for item in results:
-        key = item.candidate.avatar_seed if item.candidate.avatar else item.candidate.id
-        if key not in seen:
-            unique.append(item)
-            seen.add(key)
-    results = unique
     total_ms = round((time.perf_counter() - t_start) * 1000.0, 3)
 
     funnel_stats = {

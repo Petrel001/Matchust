@@ -9,6 +9,7 @@ import type {
   CreatePostResponse,
   LinkedResource,
   MemberProfile,
+  Introduction,
   ParseIntentResponse,
   PlazaSimResponse,
   RecommendResponse,
@@ -64,6 +65,10 @@ export const api = {
     method: 'POST', headers: profileHeaders(true), body: JSON.stringify({ nickname }),
   }),
 
+  saveIntroduction: (data: Introduction) => request<MemberProfile>('/api/profile/introduction', {
+    method: 'PUT', headers: profileHeaders(), body: JSON.stringify(data),
+  }),
+
   saveAvatar: (mode: 'portrait' | 'photo', options: AvatarOptions, photo: string | null) =>
     request<MemberProfile>('/api/profile/avatar', {
       method: 'PUT', headers: profileHeaders(), body: JSON.stringify({ mode, options, photo }),
@@ -98,7 +103,7 @@ export const api = {
     }),
 
   recommend: (intent: UserIntent, signal?: AbortSignal) =>
-    request<RecommendResponse>('/api/match/recommend', {
+    request<RecommendResponse>('/api/match/recommend?limit=30', {
       method: 'POST',
       headers: profileHeaders(),
       body: JSON.stringify(intent),

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check, ExternalLink } from 'lucide-react';
 import { GeneratedAvatar } from './GeneratedAvatar';
 import { DeviceLogin } from './DeviceLogin';
+import { IntroSummary, IntroductionEditor } from './IntroductionEditor';
 import { AvatarEditor } from './AvatarEditor';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
@@ -81,6 +82,7 @@ export function ProfileDrawer({
   onBingyanStatusChange,
   onOpenLab,
 }: ProfileDrawerProps) {
+  const [editingIntro, setEditingIntro] = useState(false);
   const [editingAvatar, setEditingAvatar] = useState(false);
   const [draftQuery, setDraftQuery] = useState(intent.raw_query);
   const [campus, setCampus] = useState<CampusZone>(intent.campus);
@@ -172,8 +174,12 @@ export function ProfileDrawer({
     writeReveal(next);
   };
 
+  if (open && profile && editingIntro) {
+    return <IntroductionEditor profile={profile} onBack={() => setEditingIntro(false)}
+      onDone={next => { onProfileChange(next); setEditingIntro(false); }} />;
+  }
   if (open && editingAvatar) {
-    return <AvatarEditor key={profile?.avatar.seed ?? 'register'} profile={profile} onChange={onProfileChange} onBack={() => setEditingAvatar(false)} />;
+    return <AvatarEditor profile={profile} onChange={onProfileChange} onBack={() => setEditingAvatar(false)} />;
   }
 
   return (
@@ -209,6 +215,8 @@ export function ProfileDrawer({
         </div>
 
         {!profileLoading && !profileError && <DeviceLogin registered={!!profile} />}
+
+        {profile && <IntroSummary profile={profile} edit={() => setEditingIntro(true)} />}
 
         {/* 情况描述 */}
         <div>

@@ -3,6 +3,7 @@ import { Check } from 'lucide-react';
 import { api, API_BASE } from '../api';
 import { avatarSpec, type AvatarOptions } from '../lib/avatar';
 import type { MemberProfile } from '../types';
+import { IntroductionEditor } from './IntroductionEditor';
 import { GeneratedAvatar } from './GeneratedAvatar';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
@@ -62,6 +63,7 @@ function StyleSelect({ label, value, items, onChange }: {
 export function AvatarEditor({ profile, onChange, onBack }: {
   profile: MemberProfile | null; onChange: (profile: MemberProfile) => void; onBack: () => void;
 }) {
+  const [introducing, setIntroducing] = useState(false);
   const [nickname, setNickname] = useState('');
   const [tab, setTab] = useState<Tab>(profile?.avatar.photo_url ? '上传照片' : '预制头像');
   const [options, setOptions] = useState<AvatarOptions>(profile?.avatar.options ?? {});
@@ -78,7 +80,9 @@ export function AvatarEditor({ profile, onChange, onBack }: {
     setError(null);
     try {
       if (!profile) {
-        onChange(await api.registerProfile(nickname.trim()));
+        const registered = await api.registerProfile(nickname.trim());
+        setIntroducing(true);
+        onChange(registered);
       } else {
         onChange(await api.saveAvatar(tab === '上传照片' ? 'photo' : 'portrait', options,
           tab === '上传照片' && photo ? photo.split(',')[1] : null));
@@ -91,13 +95,18 @@ export function AvatarEditor({ profile, onChange, onBack }: {
     }
   }
 
+  if (profile && introducing) {
+    return <IntroductionEditor onboarding profile={profile} onBack={() => setIntroducing(false)}
+      onDone={updated => { onChange(updated); setIntroducing(false); }} />;
+  }
+
   return (
     <Modal open variant="right" title={profile ? '编辑头像' : '注册名片'} onClose={() => { if (!busy) onBack(); }}
-      subtitle={profile ? '保存后，你发布的需求和相关约定都会显示这个头像。' : '昵称会显示在你发布的需求中，这台浏览器可以继续编辑名片。'}
+      subtitle={profile ? '保存后，你发布的需求和相关约定都会显示这个头像。' : '填写昵称后，可以介绍自己、了解协作风格，再选一张头像。'}
       footer={<>
         <Button variant="ghost" disabled={busy} onClick={onBack}>{profile ? '返回名片' : '取消'}</Button>
         <Button type="submit" form="avatar-editor" disabled={busy || (!profile && !nickname.trim()) || (tab === '上传照片' && !previewPhoto)}>
-          {busy ? '处理中…' : profile ? '保存头像' : '注册并选择头像'}
+          {busy ? '处理中…' : profile ? '保存头像' : '注册并完善名片'}
         </Button>
       </>}>
       <form id="avatar-editor" onSubmit={(event) => { event.preventDefault(); if (!busy) void submit(); }}>

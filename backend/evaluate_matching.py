@@ -65,17 +65,59 @@ PARAPHRASES = {
 }
 
 
-def scale_test():
+def scale_pool():
     pool = []
     for i in range(1000):
         text = CASES['team'][i % 8][1] + f'，项目编号{i}'
         pool.append(CandidateProfile(id=str(i), avatar_seed=str(i), alias='Demo', avatar_color='#156A54',
                                      campus='沁苑公寓（中校区）', major_group='', grade='', is_sandbox=False,
                                      headline=text, free_slots=[], **parsed(SceneType.team, text)))
+    return pool
+
+
+def scale_test():
+    pool = scale_pool()
     for i in range(5):
         intent = UserIntent(raw_query=f'我会作曲配乐，想找填词的朋友，活动{i}')
         stats, _ = recommend_candidates(intent, pool, rerank=False)
         print(f"1000 posts, trial {i + 1}, semantic pairs={stats['semantic_pairs']}, {stats['inference_total_ms']}ms")
+
+
+def index_test():
+    """Use a disposable database. Never index synthetic cases in the user's database."""
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+    from app import db
+    from app.matcher.local_models import ENCODER, model
+    from app.matcher.post_cache import post_vectors
+    from app.matcher.semantic import channels
+
+    with tempfile.TemporaryDirectory() as temp, patch.object(db, 'DB_PATH', Path(temp) / 'bench.db'):
+        db.init_db()
+        pool = scale_pool()
+        for post in pool:
+            db.insert_candidate(post)
+        started = time.perf_counter()
+        encoder = model(ENCODER)
+        if encoder is None:
+            raise RuntimeError('Install the encoder before running this benchmark')
+        post_vectors(encoder, pool, [channels(c, c.headline) for c in pool])
+        print(f'Index build including model load: {(time.perf_counter()-started)*1000:.1f} ms')
+        with db._conn() as conn:
+            print('Cached posts, vector bytes:', tuple(conn.execute(
+                'SELECT count(*),sum(length(vectors)) FROM post_vectors').fetchone()))
+        encoder.cache.clear()
+        times = []
+        with patch.object(encoder, '_batch', wraps=encoder._batch) as infer:
+            for i in range(20):
+                intent = UserIntent(raw_query=f'我会作曲配乐，想找填词的朋友，活动{i}')
+                started = time.perf_counter()
+                stats, ranking = recommend_candidates(intent, pool, persist=True, limit=30, rerank=False)
+                times.append((time.perf_counter()-started)*1000)
+                assert len(ranking) == 30 and stats['semantic_pairs'] == len(pool)
+            print('Encoded strings for 20 requests:', sum(len(call.args[0]) for call in infer.call_args_list))
+        print(f'Indexed ranking median={statistics.median(times):.1f}ms p95={sorted(times)[18]:.1f}ms')
 
 
 def parsed(scene, text):
@@ -114,6 +156,9 @@ def evaluate(semantic, rerank, paraphrases=False):
 
 if __name__ == '__main__':
     import sys
+    if '--index' in sys.argv:
+        index_test()
+        sys.exit(0)
     if '--scale' in sys.argv:
         scale_test()
         sys.exit(0)

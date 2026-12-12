@@ -11,7 +11,7 @@ import { ContractsView } from './components/ContractsView';
 import { AlgorithmLabView } from './components/AlgorithmLabView';
 import { ProfileDrawer } from './components/ProfileDrawer';
 import { PublishModal } from './components/PublishModal';
-import { DEFAULT_SLOTS, readPreferences, scenePreferences, writePreferences } from './lib/preferences';
+import { isSampleQuery, DEFAULT_SLOTS, readPreferences, scenePreferences, writePreferences } from './lib/preferences';
 import type {
   BingyanStatusResponse,
   ContractTicket,
@@ -55,13 +55,21 @@ export function App() {
 
   const [preferences, setPreferences] = useState(readPreferences);
   const slots = preferences.manualSlots ?? (bingyanStatus?.connected ? bingyanStatus.free_slots : DEFAULT_SLOTS);
-  const intent = useMemo<UserIntent>(() => ({
-    scene: preferences.scene,
-    ...preferences.scenes[preferences.scene],
-    campus: preferences.campus,
-    major_group: '计算机学院',
-    free_slots: slots,
-  }), [preferences, slots]);
+  const useIntro = profile?.introduction?.use_intro;
+  const intent = useMemo<UserIntent>(() => {
+    const current = {
+      scene: preferences.scene,
+      ...preferences.scenes[preferences.scene],
+      campus: preferences.campus,
+      major_group: '计算机学院',
+      free_slots: slots,
+    };
+    if (useIntro && current.scene === 'team' && isSampleQuery(current)) {
+      return { ...current, raw_query: '', offer_tags: [], seek_tags: [], boundary_tags: [],
+        commitment_level: '认真投入', social_style: '适度交流' };
+    }
+    return current;
+  }, [preferences, slots, useIntro]);
 
   const [result, setResult] = useState<{
     intent: UserIntent;

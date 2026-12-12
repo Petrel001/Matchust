@@ -351,6 +351,7 @@ export function PlazaGridView({
         {selected && (
           <>
             <p className="text-[16px] leading-[1.75] text-ink">{selected.headline}</p>
+            {selected.public_bio && <p className="mt-3 whitespace-pre-wrap break-words rounded-xl bg-canvas p-3 text-[13px] leading-6 text-ink-2"><strong className="mr-2 text-ink">自我介绍</strong>{selected.public_bio}</p>}
             <dl className="mt-4 space-y-2 text-[13px]">
               <FactRow label="能提供" value={selected.offer_tags.join(' · ') || '—'} />
               <FactRow label="想找" value={selected.seek_tags.join(' · ') || '—'} />

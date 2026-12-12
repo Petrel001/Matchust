@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from typing import Dict, List
 
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import db, inbox, teams
@@ -130,7 +130,7 @@ def create_plaza_post(req: CreatePostRequest, owner: Owner) -> CreatePostRespons
     db.insert_candidate(new_cand)
 
     # Immediately match the newly published intent against other peers in the pool!
-    others = [c for c in db.list_candidates() if c.id != new_cand.id and (not profile or c.avatar_seed != profile.avatar.seed)]
+    others = [c for c in db.list_candidates(req.scene) if c.id != new_cand.id and (not profile or c.avatar_seed != profile.avatar.seed)]
     poster_intent = UserIntent(
         scene=new_cand.scene,
         raw_query=new_cand.headline,
@@ -145,7 +145,8 @@ def create_plaza_post(req: CreatePostRequest, owner: Owner) -> CreatePostRespons
     )
     _, recs = recommend_candidates(
         intent=poster_intent,
-        candidates=others,
+        candidates=others, persist=True, limit=3,
+        intro=profile.introduction if profile else None,
         live_badminton=bingyan_client.live_badminton_matches if bingyan_client.is_connected else None,
         pending=db.pending_load(),
         live_wiki=bingyan_client.live_wiki_packs if bingyan_client.is_connected else None,
@@ -159,7 +160,7 @@ async def api_parse_intent(req: ParseIntentRequest) -> ParseIntentResponse:
 
 
 @app.post("/api/match/recommend", response_model=RecommendResponse)
-def api_recommend(intent: UserIntent, owner: Owner) -> RecommendResponse:
+def api_recommend(intent: UserIntent, owner: Owner, limit: int | None = Query(default=None, ge=1, le=100)) -> RecommendResponse:
     bingyan_client = connection(owner)
     if "free_slots" not in intent.model_fields_set:
         intent.free_slots = list(bingyan_client.cached_free_slots)
@@ -167,13 +168,14 @@ def api_recommend(intent: UserIntent, owner: Owner) -> RecommendResponse:
     if intent.raw_query and not (intent.offer_tags or intent.seek_tags):
         parsed = parse_natural_intent(intent.raw_query, intent.scene)
         intent.offer_tags, intent.seek_tags = parsed.offer_tags, parsed.seek_tags
-    pool = db.list_candidates()
+    pool = db.list_candidates(intent.scene)
     profile = db.get_profile(owner) if owner else None
     if profile:
         pool = [c for c in pool if c.avatar_seed != profile.avatar.seed]
     funnel_stats, recs = recommend_candidates(
         intent=intent,
-        candidates=pool,
+        candidates=pool, persist=True, limit=limit,
+        intro=profile.introduction if profile else None,
         live_badminton=bingyan_client.live_badminton_matches if bingyan_client.is_connected else None,
         pending=db.pending_load(),
         live_wiki=bingyan_client.live_wiki_packs if bingyan_client.is_connected else None,

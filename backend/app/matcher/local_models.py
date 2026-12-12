@@ -1,4 +1,4 @@
-"""Bounded, process-local ONNX inference. No prompts or vectors written to disk."""
+"""Bounded ONNX inference. Query inputs and their vectors stay in memory."""
 from collections import OrderedDict
 from functools import lru_cache
 from hashlib import sha256
@@ -18,23 +18,33 @@ _loading = Lock()
 
 class LocalModel:
     def __init__(self, name):
+        os.environ.setdefault('TOKENIZERS_PARALLELISM', 'false')
         import onnxruntime as ort
         from tokenizers import Tokenizer
         path = ROOT / name
         self.rerank = name == RERANKER
+        if not self.rerank:
+            # Invalidate the public index after a model, vocabulary or pooling change.
+            import hashlib
+            version = sha256(b'cls-l2-96-v1')
+            for file in ('tokenizer.json', 'onnx/model_int8.onnx'):
+                with (path / file).open('rb') as stream:
+                    version.update(hashlib.file_digest(stream, 'sha256').digest())
+            self.version = version.digest()
         self.tokenizer = Tokenizer.from_file(str(path / 'tokenizer.json'))
         pad = '<pad>' if self.rerank else '[PAD]'
         self.tokenizer.enable_padding(pad_id=self.tokenizer.token_to_id(pad), pad_token=pad)
         self.tokenizer.enable_truncation(max_length=128 if self.rerank else 96)
         options = ort.SessionOptions()
-        options.intra_op_num_threads = min(4, os.cpu_count() or 1)
+        options.intra_op_num_threads = max(1, min(4, int(os.getenv('MATCHUST_CPU_THREADS', '1'))))
         options.inter_op_num_threads = 1
+        options.enable_cpu_mem_arena = False
         options.add_session_config_entry('session.intra_op.allow_spinning', '0')
         self.session = ort.InferenceSession(str(path / 'onnx/model_int8.onnx'), options,
                                             providers=['CPUExecutionProvider'])
         self.lock = Lock()
         self.cache = OrderedDict()
-        self.limit = 4096 if self.rerank else 16384
+        self.limit = 512 if self.rerank else 2048
 
     def _batch(self, inputs):
         encoded = self.tokenizer.encode_batch(inputs)

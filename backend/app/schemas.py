@@ -49,7 +49,25 @@ class Portrait(BaseModel):
     photo_url: Optional[str] = None
 
 
+class Introduction(BaseModel):
+    bio: Annotated[str, StringConstraints(strip_whitespace=True, max_length=360)] = ''
+    seeking: Annotated[str, StringConstraints(strip_whitespace=True, max_length=160)] = ''
+    boundaries: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = ''
+    mbti: Annotated[str, StringConstraints(pattern=r'^(?:[IE][NS][FT][JP])?$')] = ''
+    answers: Annotated[str, StringConstraints(pattern=r'^[-012]{8}$')] = '--------'
+    use_intro: bool = False
+    share_intro: bool = False
+    use_style: bool = False
+
+    def preferences(self):
+        if not self.use_style:
+            return ()
+        pairs = (self.answers[i:i + 2] for i in range(0, 8, 2))
+        return tuple(0 if '-' in pair else pair.count('1') - pair.count('2') for pair in pairs)
+
+
 class MemberProfile(BaseModel):
+    introduction: Introduction = Field(default_factory=Introduction)
     nickname: str
     avatar: Portrait
 
@@ -65,6 +83,8 @@ class UpdateAvatar(BaseModel):
 
 
 class CandidateProfile(BaseModel):
+    public_bio: str = ''
+    style_axes: tuple[int, ...] = Field(default=(), exclude=True)
     id: str
     alias: str
     avatar_seed: str

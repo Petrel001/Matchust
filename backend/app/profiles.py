@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from PIL import Image, UnidentifiedImageError
 
 from app import db
-from app.schemas import MemberProfile, RegisterProfile, UpdateAvatar
+from app.schemas import Introduction, MemberProfile, RegisterProfile, UpdateAvatar
 
 router = APIRouter(prefix="/api")
 
@@ -115,6 +115,12 @@ def register_profile(req: RegisterProfile, owner: Owner):
     if not owner:
         raise HTTPException(401, "需要本机名片凭据")
     return db.register_profile(owner, req.nickname)
+
+
+@router.put('/profile/introduction', response_model=MemberProfile)
+def update_introduction(req: Introduction, owner: Owner, member: Member):
+    db.save_introduction(member, req)
+    return db.get_profile(owner)
 
 
 @router.put("/profile/avatar", response_model=MemberProfile)

@@ -6,7 +6,19 @@ export interface Portrait {
   photo_url: string | null;
 }
 
+export interface Introduction {
+  bio: string;
+  seeking: string;
+  boundaries: string;
+  mbti: string;
+  answers: string;
+  use_intro: boolean;
+  share_intro: boolean;
+  use_style: boolean;
+}
+
 export interface MemberProfile {
+  introduction: Introduction;
   nickname: string;
   avatar: Portrait;
 }
@@ -33,6 +45,7 @@ export interface UserIntent {
 }
 
 export interface CandidateProfile {
+  public_bio?: string;
   id: string;
   alias: string;
   avatar_seed: string;

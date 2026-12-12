@@ -19,6 +19,7 @@ from app.schemas import (
     ContractTicket,
     LinkedResource,
     MemberProfile,
+    Introduction,
     Portrait,
     SceneType,
 )
@@ -114,6 +115,16 @@ def init_db() -> None:
                 popularity_load INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL
             );
+
+            CREATE INDEX IF NOT EXISTS candidate_scene_time ON candidates(scene, created_at DESC);
+            CREATE TABLE IF NOT EXISTS introductions (
+                member TEXT PRIMARY KEY, details TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS post_vectors (
+                post TEXT PRIMARY KEY, signature BLOB NOT NULL, vectors BLOB NOT NULL
+            );
+            CREATE TRIGGER IF NOT EXISTS purge_post_vectors AFTER DELETE ON candidates
+                BEGIN DELETE FROM post_vectors WHERE post=OLD.id; END;
 
             CREATE TABLE IF NOT EXISTS contract_parties (
                 contract_id TEXT PRIMARY KEY,
@@ -239,12 +250,23 @@ def _portrait(seed: str, options: Optional[str], version: Optional[str]) -> Port
                     photo_url=f"/api/avatars/{seed}/{version}.webp" if version else None)
 
 
+def save_introduction(member, intro):
+    with _conn() as conn:
+        conn.execute('''INSERT INTO introductions(member, details) VALUES(?,?)
+                    ON CONFLICT(member) DO UPDATE SET details=excluded.details''',
+                     (member, intro.model_dump_json()))
+        # A previously public introduction can be withdrawn or replaced.
+        conn.execute('DELETE FROM post_vectors WHERE post IN (SELECT id FROM candidates WHERE avatar_seed=?)',
+                     (member,))
+
+
 def get_profile(owner_hash: str) -> Optional[MemberProfile]:
     with _conn() as conn:
-        row = conn.execute("SELECT id, nickname, options, photo_version FROM avatar_profiles WHERE owner_hash = ?", (owner_hash,)).fetchone()
+        row = conn.execute("SELECT id, nickname, options, photo_version, details FROM avatar_profiles LEFT JOIN introductions ON member=id WHERE owner_hash = ?", (owner_hash,)).fetchone()
         if row is None:
             return None
-        return MemberProfile(nickname=row['nickname'], avatar=_portrait(row['id'], row['options'], row['photo_version']))
+        return MemberProfile(introduction=Introduction.model_validate_json(row['details'] or '{}'),
+                             nickname=row['nickname'], avatar=_portrait(row['id'], row['options'], row['photo_version']))
 
 
 def register_profile(owner_hash: str, nickname: str) -> MemberProfile:
@@ -272,13 +294,17 @@ def avatar_photo(profile_id: str, version: str) -> Optional[bytes]:
 
 
 _CANDIDATE_SELECT = """
-    SELECT candidates.*, avatar_profiles.options, avatar_profiles.photo_version
+    SELECT candidates.*, avatar_profiles.options, avatar_profiles.photo_version, introductions.details
     FROM candidates LEFT JOIN avatar_profiles ON avatar_profiles.id = candidates.avatar_seed
+    LEFT JOIN introductions ON introductions.member = avatar_profiles.id
 """
 
 
 def _row_to_candidate(row: sqlite3.Row) -> CandidateProfile:
+    info = Introduction.model_validate_json(row['details'] or '{}')
     return CandidateProfile(
+        public_bio=info.bio if info.share_intro else '',
+        style_axes=info.preferences(),
         id=row["id"],
         alias=row["alias"],
         avatar_seed=row["avatar_seed"],
@@ -312,9 +338,11 @@ def pending_load():
             AND p.recipient_id IS NOT NULL GROUP BY p.recipient_id'''))
 
 
-def list_candidates() -> List[CandidateProfile]:
+def list_candidates(scene: Optional[SceneType] = None) -> List[CandidateProfile]:
     with _conn() as conn:
-        rows = conn.execute(_CANDIDATE_SELECT + " ORDER BY candidates.created_at DESC").fetchall()
+        where = ' WHERE candidates.scene=?' if scene else ''
+        rows = conn.execute(_CANDIDATE_SELECT + where + ' ORDER BY candidates.created_at DESC',
+                            (scene.value,) if scene else ())
         return [_row_to_candidate(r) for r in rows]
 
 

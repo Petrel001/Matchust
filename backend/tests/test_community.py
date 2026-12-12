@@ -28,6 +28,35 @@ class CommunityTests(unittest.TestCase):
     def read(self, endpoint, user):
         return self.client.get('/api' + endpoint, headers=self.users[user]).raise_for_status().json()
 
+    def test_introduction_scope_update_and_clear(self):
+        endpoint = '/api/profile/introduction'
+        private = dict(bio='Editor', seeking='Private goal', boundaries='Private limit', mbti='INTP',
+                       answers='11221122', use_intro=True, use_style=True)
+        def save(data):
+            return self.client.put(endpoint, headers=self.users[0], json=data)
+        self.assertEqual(self.client.put(endpoint, json=private).status_code, 401)
+        self.assertEqual(save(dict(private, mbti='ABCD')).status_code, 422)
+        self.assertEqual(save(dict(private, answers='111')).status_code, 422)
+        self.assertEqual(save(dict(private, bio='a'*361)).status_code, 422)
+        post = self.post('/plaza', 0, headline='Looking for a team').json()['post']
+        def public():
+            return next(p for p in self.client.get('/api/plaza').json() if p['id'] == post['id'])
+        save(private).raise_for_status()
+        self.assertEqual(public()['public_bio'], '')
+        self.assertEqual(self.read('/profile', 0)['introduction']['mbti'], 'INTP')
+        self.assertEqual(self.read('/profile', 1)['introduction']['bio'], '')
+        save(dict(private, share_intro=True)).raise_for_status()
+        self.assertEqual(public()['public_bio'], private['bio'])
+        data = self.post('/match/recommend', 1, raw_query='Video').json()
+        for value in ('INTP', 'Private goal', 'Private limit', '11221122', 'style_axes'):
+            self.assertNotIn(value, str(public()))
+            self.assertNotIn(value, str(data))
+        save({}).raise_for_status()
+        self.assertEqual(public()['public_bio'], '')
+        with db._conn() as conn:
+            self.assertIsNone(conn.execute('SELECT post FROM post_vectors WHERE post=?', (post['id'],)).fetchone())
+        self.assertEqual(self.read('/profile', 0)['introduction']['answers'], '--------')
+
     def test_reciprocal_ranking_and_missing_time(self):
         def post(user, text, slots):
             return self.post('/plaza', user, headline=text, free_slots=slots).raise_for_status().json()['post']
