@@ -4,7 +4,7 @@
 
 在「今日推荐」选择场景，输入一句话，例如「我能给视频录旁白配音，想找人剪片子加字幕」，点击「匹配」。这会更新当前浏览器的该场景偏好。需要其他人找到你时，另外使用「发需求」。只输入「黑客松求捞」时可以通过选项补充分工。没有内容依据时，系统无法猜出用户的实际能力。
 
-在 `backend` 目录使用 Python 3.11 或更高版本，激活项目虚拟环境后运行以下命令。
+在 `src/backend` 目录使用 Python 3.11 或更高版本，激活项目虚拟环境后运行以下命令。
 
 ```sh
 python -m pip install -r requirements.txt
@@ -12,9 +12,9 @@ python install_models.py
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-安装器从 ModelScope 或 Hugging Face 等来源下载 [Xenova/bge-small-zh-v1.5](https://huggingface.co/Xenova/bge-small-zh-v1.5) 的 INT8 ONNX 文件与分词器。每个文件的 SHA-256 必须与安装器中的固定值一致。模型在 `backend/models/`，Git 忽略该目录。安装后重启后端。`GET /api/health` 报告可用的本地模型，每次推荐返回的 `model_name` 和 `funnel_stats` 表明这次请求使用的路径与计算数量。缺少文件或推理失败会回退。可用 `MATCHUST_SEMANTIC=0` 强制使用结构化排序。
+安装器从 ModelScope 或 Hugging Face 等来源下载 [Xenova/bge-small-zh-v1.5](https://huggingface.co/Xenova/bge-small-zh-v1.5) 的 INT8 ONNX 文件与分词器。每个文件的 SHA-256 必须与安装器中的固定值一致。模型在 `src/backend/models/`，Git 忽略该目录。安装后重启后端。`GET /api/health` 报告可用的本地模型，每次推荐返回的 `model_name` 和 `funnel_stats` 表明这次请求使用的路径与计算数量。缺少文件或推理失败会回退。可用 `MATCHUST_SEMANTIC=0` 强制使用结构化排序。
 
-如需试验 [Xenova/bge-reranker-base](https://huggingface.co/Xenova/bge-reranker-base)，运行 `python install_models.py --reranker`，在 `backend/.env` 设置 `MATCHUST_RERANK=1` 并重启。只选至多八个不同候选人，每人最多比较两个方向。该模型训练目标是文本相关性，当前评测不支持默认开启。
+如需试验 [Xenova/bge-reranker-base](https://huggingface.co/Xenova/bge-reranker-base)，运行 `python install_models.py --reranker`，在 `src/backend/.env` 设置 `MATCHUST_RERANK=1` 并重启。只选至多八个不同候选人，每人最多比较两个方向。该模型训练目标是文本相关性，当前评测不支持默认开启。
 
 ## 排序与边界
 
@@ -35,9 +35,9 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 ## 小型服务器
 
-建议先使用一个 Uvicorn 工作进程，保留 BGE INT8，关闭可选精排。默认 `MATCHUST_CPU_THREADS=1`，可在 `backend/.env` 配置 1 至 4。生产环境可在进程启动前设置 `OPENBLAS_NUM_THREADS=1` 和 `TOKENIZERS_PARALLELISM=false`。使用持久卷保存 SQLite 数据及模型。
+建议先使用一个 Uvicorn 工作进程，保留 BGE INT8，关闭可选精排。默认 `MATCHUST_CPU_THREADS=1`，可在 `src/backend/.env` 配置 1 至 4。生产环境可在进程启动前设置 `OPENBLAS_NUM_THREADS=1` 和 `TOKENIZERS_PARALLELISM=false`。使用持久卷保存 SQLite 数据及模型。
 
-在 `backend` 目录中先运行 `python index_posts.py`，预先生成或更新已有公开帖的向量，避免第一次请求集中编码。新帖子在后续匹配时按需补齐。向量采用原精度的两个 512 维 float32 数组，每帖 4096 字节，不含 SQLite 索引开销。模型、分词器或编码文本变化会使缓存失效，删除帖子会清理对应行。私人查询向量仅使用进程内缓存。
+在 `src/backend` 目录中先运行 `python index_posts.py`，预先生成或更新已有公开帖的向量，避免第一次请求集中编码。新帖子在后续匹配时按需补齐。向量采用原精度的两个 512 维 float32 数组，每帖 4096 字节，不含 SQLite 索引开销。模型、分词器或编码文本变化会使缓存失效，删除帖子会清理对应行。私人查询向量仅使用进程内缓存。
 
 「今日推荐」按场景读取帖子，计算完整候选池的分数，按作者去重后为前 30 位生成卡片。`POST /api/match/recommend` 可通过 `limit` 指定 1 至 100，不传则保留完整结果。发帖即时推荐取前三位。当前仍按同场景帖子数线性扫描，不预设线上吞吐量。
 
