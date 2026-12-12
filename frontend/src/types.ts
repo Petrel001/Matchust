@@ -1,3 +1,16 @@
+import type { AvatarOptions } from './lib/avatar';
+
+export interface Portrait {
+  seed: string;
+  options: AvatarOptions;
+  photo_url: string | null;
+}
+
+export interface MemberProfile {
+  nickname: string;
+  avatar: Portrait;
+}
+
 export type SceneType = 'team' | 'badminton' | 'study' | 'casual';
 
 export type CampusZone =
@@ -23,6 +36,7 @@ export interface CandidateProfile {
   id: string;
   alias: string;
   avatar_seed: string;
+  avatar?: Portrait | null;
   avatar_color: string;
   scene: SceneType;
   campus: CampusZone;
@@ -111,8 +125,11 @@ export interface ContractTicket {
   ticket_code: string;
   candidate_id: string;
   scene: SceneType;
+  post_headline?: string | null;
   partner_alias: string;
   partner_avatar_color: string;
+  partner_is_sandbox?: boolean | null;
+  partner_avatar?: Portrait | null;
   partner_campus: string;
   partner_major: string;
   verified_bingyan: boolean;
@@ -122,7 +139,8 @@ export interface ContractTicket {
   relation_type: string;
   boundary_agreements: string[];
   icebreaker: string;
-  status: 'pending' | 'confirmed' | 'checked_in' | 'archived';
+  direction: 'incoming' | 'outgoing' | 'demo';
+  status: 'declined' | 'withdrawn' | 'pending' | 'confirmed' | 'checked_in' | 'archived';
   created_at: string;
   auto_archive_hint: string;
   push_scheduled: boolean;
@@ -189,6 +207,7 @@ export interface BingyanStatusResponse {
   mode: 'live' | 'sandbox';
   profile: Record<string, unknown> | null;
   free_slots: string[];
+  schedule_synced: boolean;
   free_slots_note: string;
   completed_courses_count: number;
   completed_courses_sample: string[];

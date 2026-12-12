@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Dict, List, Optional
-from pydantic import BaseModel, Field
+from typing import Annotated, Dict, List, Literal, Optional
+from pydantic import BaseModel, Field, StringConstraints
 
 
 class SceneType(str, Enum):
@@ -32,10 +32,43 @@ class UserIntent(BaseModel):
     social_style: str = "偏I安静高效"
 
 
+Color = Annotated[str, StringConstraints(pattern=r"^#[a-fA-F0-9]{6}$")]
+
+
+class AvatarOptions(BaseModel):
+    hairStyle: Optional[int] = Field(default=None, ge=0, le=7)
+    collar: Optional[int] = Field(default=None, ge=0, le=4)
+    glasses: Optional[int] = Field(default=None, ge=0, le=2)
+    bg: Optional[Color] = None
+    top: Optional[Color] = None
+
+
+class Portrait(BaseModel):
+    seed: str
+    options: AvatarOptions = Field(default_factory=AvatarOptions)
+    photo_url: Optional[str] = None
+
+
+class MemberProfile(BaseModel):
+    nickname: str
+    avatar: Portrait
+
+
+class RegisterProfile(BaseModel):
+    nickname: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=32)]
+
+
+class UpdateAvatar(BaseModel):
+    mode: Literal["portrait", "photo"]
+    options: AvatarOptions = Field(default_factory=AvatarOptions)
+    photo: Optional[str] = Field(default=None, max_length=150000)
+
+
 class CandidateProfile(BaseModel):
     id: str
     alias: str
     avatar_seed: str
+    avatar: Optional[Portrait] = None
     avatar_color: str
     scene: SceneType
     campus: CampusZone
@@ -142,13 +175,21 @@ class CreateContractRequest(BaseModel):
     linked_resource: Optional[LinkedResource] = None
 
 
+class InviteDecision(BaseModel):
+    action: Literal['accept', 'decline', 'withdraw']
+
+
 class ContractTicket(BaseModel):
+    direction: Literal['incoming', 'outgoing', 'demo'] = 'demo'
     id: str
     ticket_code: str
     candidate_id: str = ""
     scene: SceneType
+    post_headline: Optional[str] = None
     partner_alias: str
     partner_avatar_color: str
+    partner_is_sandbox: Optional[bool] = None
+    partner_avatar: Optional[Portrait] = None
     partner_campus: str
     partner_major: str
     verified_bingyan: bool
@@ -158,7 +199,7 @@ class ContractTicket(BaseModel):
     relation_type: str
     boundary_agreements: List[str]
     icebreaker: str
-    status: str  # "pending" | "confirmed" | "checked_in" | "archived"
+    status: Literal['pending', 'confirmed', 'checked_in', 'archived', 'declined', 'withdrawn']
     created_at: str
     auto_archive_hint: str
     push_scheduled: bool = False
@@ -264,6 +305,7 @@ class BingyanStatusResponse(BaseModel):
     mode: str  # "live" | "sandbox"
     profile: Optional[Dict] = None
     free_slots: List[str] = Field(default_factory=list)
+    schedule_synced: bool = False
     free_slots_note: str = ""
     completed_courses_count: int = 0
     completed_courses_sample: List[str] = Field(default_factory=list)

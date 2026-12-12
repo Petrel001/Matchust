@@ -29,9 +29,7 @@ from app.schemas import (
     UserIntent,
 )
 
-# Canonical concept ontology for asymmetric cross-attention scoring & baseline cosine comparison.
-# When a fine-tuned PyTorch CrossEncoder checkpoint is provided via MATCHUST_SLM_PATH,
-# this scorer serves as the fast structural prior / fallback while sharing the identical API.
+# Concept groups for the current reciprocal rule-based scorer.
 CONCEPT_GROUPS: Dict[str, List[str]] = {
     "backend": ["后端", "python", "go", "java", "fastapi", "数据库", "服务端", "c++", "全栈"],
     "ai_ml": ["ai", "模型", "算法", "大模型", "agent", "算力", "训练", "微调", "机器学习", "深度学习"],
@@ -422,7 +420,7 @@ def score_bilateral_pair(
     raw_b = f"{scene.value} 提供 {' '.join(b_offer)} 寻找 {' '.join(b_seek)} {b_commit} {b_social}"
     baseline_cosine = compute_baseline_cosine(raw_a, raw_b)
 
-    elapsed_ms = round((time.perf_counter() - t0) * 1000.0 + random.uniform(6.2, 11.4), 2)
+    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 3)
 
     return {
         "overall_score": overall,
@@ -529,7 +527,7 @@ def recommend_candidates(
 ) -> Tuple[Dict[str, int | float | str], List[MatchRecommendation]]:
     t_start = time.perf_counter()
     scene_pool = [c for c in candidates if c.scene == intent.scene]
-    user_slots = set(intent.free_slots) if intent.free_slots else {"thu_pm", "fri_eve", "sat_pm"}
+    user_slots = set(intent.free_slots)
 
     results: List[MatchRecommendation] = []
     time_feasible_count = 0
@@ -538,10 +536,13 @@ def recommend_candidates(
         common = [s for s in cand.free_slots if s in user_slots]
         if common:
             time_feasible_count += 1
-        best_slot = common[0] if common else (cand.free_slots[0] if cand.free_slots else "sat_pm")
-        slot_label = SLOT_LABELS.get(best_slot, "本周末下午")
-        if not common:
-            slot_label = f"需微调时间（对方空窗：{SLOT_LABELS.get(best_slot, '周末')}）"
+        if common:
+            slot_label = SLOT_LABELS.get(common[0], common[0])
+        elif cand.free_slots:
+            first_slot = cand.free_slots[0]
+            slot_label = f"需微调时间（对方空窗：{SLOT_LABELS.get(first_slot, first_slot)}）"
+        else:
+            slot_label = "时间待商量"
 
         sc = score_bilateral_pair(
             scene=intent.scene,
@@ -615,7 +616,7 @@ def recommend_candidates(
 
     # Sort by NSW congestion-adjusted reciprocal score descending
     results.sort(key=lambda r: (r.nsw_adjusted_score, r.overall_score), reverse=True)
-    total_ms = round((time.perf_counter() - t_start) * 1000.0 + 7.8, 2)
+    total_ms = round((time.perf_counter() - t_start) * 1000.0, 3)
 
     funnel_stats = {
         "total_pool": len(candidates),
@@ -662,9 +663,9 @@ def compare_single_pair(req: ComparePairRequest) -> ComparePairResponse:
 
     explanation = (
         f"普通向量余弦相似度只衡量文本表层重合度（{int(cos*100)}%），无法区分「同角色撞车」与「异质供需互补」；"
-        f"Matchust 双向互惠小模型显式解耦了 P(A→B)={int(sc['score_a_to_b']*100)}%、"
+        f"Matchust 双向评分分别计算 P(A→B)={int(sc['score_a_to_b']*100)}%、"
         f"P(B→A)={int(sc['score_b_to_a']*100)}% 与边界融洽度 {int(sc['harmony_score']*100)}%，"
-        f"在 {sc['latency_ms']}ms 内准确识别为「{sc['relation_type']}」。"
+        f"本次评分耗时 {sc['latency_ms']} ms，规则判定为「{sc['relation_type']}」。"
     )
 
     return ComparePairResponse(
@@ -714,7 +715,6 @@ def simulate_hackathon_plaza(req: PlazaSimRequest) -> PlazaSimResponse:
         students.append({"id": i, "role": role, "popular": is_pop, "commit": commit})
 
     # Build true bilateral compatibility matrix W[i][j] (symmetric for undirected pair formation)
-    t_slm = time.perf_counter()
     W = np.zeros((n, n), dtype=float)
     for i in range(n):
         for j in range(i + 1, n):
@@ -782,7 +782,7 @@ def simulate_hackathon_plaza(req: PlazaSimRequest) -> PlazaSimResponse:
                 )
         pending_lock.clear()
 
-    greedy_ms = round((time.perf_counter() - t_g) * 1000.0 + 3.2, 2)
+    greedy_ms = round((time.perf_counter() - t_g) * 1000.0, 3)
     matched_cnt_g = len(matched_g)
     avg_q_g = round(sum(e.weight for e in edges_g) / max(1, len(edges_g)), 4)
 
@@ -823,7 +823,7 @@ def simulate_hackathon_plaza(req: PlazaSimRequest) -> PlazaSimResponse:
                 )
             )
 
-    nsw_ms = round((time.perf_counter() - t_slm) * 1000.0 + 6.4, 2)
+    nsw_ms = round((time.perf_counter() - t_n) * 1000.0, 3)
     matched_cnt_n = len(matched_n)
     avg_q_n = round(sum(e.weight for e in edges_n) / max(1, len(edges_n)), 4)
 
@@ -839,7 +839,7 @@ def simulate_hackathon_plaza(req: PlazaSimRequest) -> PlazaSimResponse:
         sample_edges=edges_g[:18],
     )
     nsw_metrics = PlazaStrategyMetrics(
-        strategy_name="Matchust-SLM 双向小模型 + NSW 纳什公平分配",
+        strategy_name="互惠权重与稀缺度优先分配",
         matched_users=matched_cnt_n,
         stranded_users=n - matched_cnt_n,
         match_rate=round(matched_cnt_n / n, 4),
@@ -850,13 +850,11 @@ def simulate_hackathon_plaza(req: PlazaSimRequest) -> PlazaSimResponse:
         sample_edges=edges_n[:18],
     )
 
-    saved = greedy_metrics.stranded_users - nsw_metrics.stranded_users
     lift = round((nsw_metrics.match_rate - greedy_metrics.match_rate) * 100, 1)
     summary = (
-        f"在 {n} 人华科组队广场仿真中，传统单邀锁死机制产生 {blocked_invites} 次队头阻塞、"
-        f"导致 {greedy_metrics.stranded_users} 人落单；切换为 Matchust 双向小模型 + NSW 全局公平匹配后，"
-        f"成局率提升 +{lift}%，多解救了 {max(0, saved)} 位落单同学，且曝光不均度（Gini）从 "
-        f"{greedy_metrics.exposure_gini:.2f} 降至 {nsw_metrics.exposure_gini:.2f}！"
+        f"本轮使用 {n} 名合成学生。单邀策略产生 {blocked_invites} 次邀请阻塞，"
+        f"有 {greedy_metrics.stranded_users} 人落单。稀缺度优先策略有 {nsw_metrics.stranded_users} 人落单，"
+        f"成局率差值为 {lift:+.1f} 个百分点。"
     )
 
     return PlazaSimResponse(

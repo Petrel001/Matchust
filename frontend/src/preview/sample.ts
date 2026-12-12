@@ -1,0 +1,61 @@
+import type { MatchRecommendation, UserIntent } from '../types';
+
+/** 样板页用的静态样例，字段结构与 /api/match/recommend 返回一致。 */
+export const SAMPLE_REC: MatchRecommendation = {
+  candidate: {
+    id: 'cand-qy-product',
+    alias: '沁苑做产品的同学',
+    avatar_seed: 'QY',
+    avatar_color: '#0F766E',
+    scene: 'team',
+    campus: '沁苑公寓（中校区）',
+    major_group: '产品设计',
+    grade: '大二',
+    verified_bingyan: true,
+    is_sandbox: true,
+    headline:
+      '手里有一个校园闲置循环的题目，想找一位后端或算法同学一起冲下个月的大创。我这边产品方案、用户调研和答辩文档都能包，周末可以泡图书馆。',
+    offer_tags: ['产品设计', '用户调研', '文档与答辩'],
+    seek_tags: ['后端开发', 'AI模型与算力'],
+    boundary_tags: ['目标一致', '异步高效', '准时不鸽'],
+    free_slots: ['thu_pm', 'fri_eve', 'sat_pm'],
+    commitment_level: '认真投入',
+    social_style: '偏I安静高效',
+    reliability_score: 0.96,
+    recent_courses: [],
+    popularity_load: 0.35,
+  },
+  overall_score: 0.82,
+  score_a_to_b: 0.86,
+  score_b_to_a: 0.79,
+  harmony_score: 0.81,
+  nsw_adjusted_score: 0.8,
+  baseline_cosine: 0.41,
+  relation_type: '异质互补',
+  latency_ms: 18,
+  common_slots: ['周四下午', '周五晚上'],
+  recommended_slot_label: '周四下午',
+  midpoint_location: '梧桐语问学中心（或线上 Git + 飞书同步）',
+  midpoint_note: '支持先线上异步对齐架构，线下见面选在中心梧桐语最公平',
+  why_match: [
+    '异质技能互补：双方供需槽位交叉命中',
+    '隐私空窗掩码命中 2 个共同无课时段（首选：周四下午）',
+    '响应率极高：当前邀请队列轻量（负载 1），且历史履约分 96%',
+  ],
+  friction_warning: '对方投入度是「认真投入」，你选的是「冲奖爆肝」，节奏可能不一致。',
+  agent_dialogue: [],
+  linked_resource: null,
+};
+
+export const SAMPLE_INTENT: UserIntent = {
+  scene: 'team',
+  raw_query: '负责后端 Python 与模型算法，想找前端或 UI 设计队友一起参加比赛，节奏高效不拖延',
+  offer_tags: ['后端开发', 'AI模型与算力', 'Python'],
+  seek_tags: ['前端React', 'UI设计'],
+  boundary_tags: ['目标一致', '异步高效', '准时不鸽'],
+  campus: '韵苑公寓（东校区）',
+  major_group: '计算机学院',
+  free_slots: ['wed_pm', 'thu_pm', 'thu_eve', 'fri_pm', 'fri_eve'],
+  commitment_level: '认真投入',
+  social_style: '偏I安静高效',
+};

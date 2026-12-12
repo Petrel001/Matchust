@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useContracts } from './lib/useContracts';
 import { api } from './api';
 import { Navbar, type NavTab } from './components/Navbar';
 import { CuratedMatchView } from './components/CuratedMatchView';
@@ -7,132 +8,122 @@ import { ContractsView } from './components/ContractsView';
 import { AlgorithmLabView } from './components/AlgorithmLabView';
 import { ProfileDrawer } from './components/ProfileDrawer';
 import { PublishModal } from './components/PublishModal';
+import { DEFAULT_SLOTS, readPreferences, scenePreferences, writePreferences } from './lib/preferences';
 import type {
   BingyanStatusResponse,
   ContractTicket,
   MatchRecommendation,
+  MemberProfile,
   SceneType,
   UserIntent,
 } from './types';
 
-const SCENE_DEFAULTS: Record<
-  SceneType,
-  Pick<
-    UserIntent,
-    'raw_query' | 'offer_tags' | 'seek_tags' | 'boundary_tags' | 'commitment_level' | 'social_style'
-  >
-> = {
-  team: {
-    raw_query: '负责后端 Python 与模型算法，想找前端或 UI 设计队友一起参加比赛，节奏高效不拖延',
-    offer_tags: ['后端开发', 'AI模型与算力', 'Python'],
-    seek_tags: ['前端React', 'UI设计'],
-    boundary_tags: ['目标一致', '异步高效', '准时不鸽'],
-    commitment_level: '冲奖爆肝',
-    social_style: '偏I安静高效',
-  },
-  badminton: {
-    raw_query: '周四或周五下午在西体打养生羽毛球，新手水平，找不嫌弃失误的球友一起结伴进场',
-    offer_tags: ['羽毛球新手', '养生出汗', '脾气好不嫌弃'],
-    seek_tags: ['羽毛球新手', '结伴进局', '养生出汗'],
-    boundary_tags: ['事完即散', 'AA制', '准时不鸽'],
-    commitment_level: '适度认真',
-    social_style: '偏I安静高效',
-  },
-  study: {
-    raw_query: '期末复习信号与系统、计网，约图书馆静音自习互相监督，全程不闲聊',
-    offer_tags: ['信号与系统', '静音自习', '准时到馆'],
-    seek_tags: ['静音自习', '不闲聊', '互相监督'],
-    boundary_tags: ['静音免聊', '事完即散', '准时不鸽'],
-    commitment_level: '认真投入',
-    social_style: '静音免聊',
-  },
-  casual: {
-    raw_query: '周末下午约拼饭 AA 或爬喻家山散步放风，事完即散无负担',
-    offer_tags: ['拼饭AA', '喻家山徒步'],
-    seek_tags: ['拼饭AA', '事完即散', '好相处'],
-    boundary_tags: ['事完即散', 'AA制', '准时不鸽'],
-    commitment_level: '适度认真',
-    social_style: '偏I安静高效',
-  },
-};
-
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('curated');
-  const [contracts, setContracts] = useState<ContractTicket[]>([]);
   const [selectedContractId, setSelectedContractId] = useState<string | null>(null);
   const [bingyanStatus, setBingyanStatus] = useState<BingyanStatusResponse | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const [plazaRefreshKey, setPlazaRefreshKey] = useState(0);
+  const [profile, setProfile] = useState<MemberProfile | null>(null);
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [profileError, setProfileError] = useState(false);
+  const [profileReload, setProfileReload] = useState(0);
 
-  const [intent, setIntent] = useState<UserIntent>({
-    scene: 'team',
-    ...SCENE_DEFAULTS.team,
-    campus: '韵苑公寓（东校区）',
+  useEffect(() => {
+    let current = true;
+    api.getProfile().then((loaded) => { if (current) setProfile(loaded); })
+      .catch(() => { if (current) setProfileError(true); })
+      .finally(() => { if (current) setProfileLoading(false); });
+    return () => { current = false; };
+  }, [profileReload]);
+
+  const { contracts, upsert, refresh, loading: loadingTickets, error: ticketError } = useContracts(
+    profileLoading ? '' : profile?.avatar.seed ?? 'guest', activeTab === 'contracts',
+  );
+
+  const updateProfile = (updated: MemberProfile) => {
+    setProfile(updated);
+    setPlazaRefreshKey((k) => k + 1);
+    if (profile) void refresh();
+  };
+
+  const [preferences, setPreferences] = useState(readPreferences);
+  const slots = preferences.manualSlots ?? (bingyanStatus?.connected ? bingyanStatus.free_slots : DEFAULT_SLOTS);
+  const intent = useMemo<UserIntent>(() => ({
+    scene: preferences.scene,
+    ...preferences.scenes[preferences.scene],
+    campus: preferences.campus,
     major_group: '计算机学院',
-    free_slots: ['wed_pm', 'thu_pm', 'thu_eve', 'fri_pm', 'fri_eve', 'sat_pm', 'sun_pm'],
-  });
+    free_slots: slots,
+  }), [preferences, slots]);
 
-  const [recommendations, setRecommendations] = useState<MatchRecommendation[]>([]);
-  const [loadingRecs, setLoadingRecs] = useState(false);
+  const [result, setResult] = useState<{
+    intent: UserIntent;
+    revision: number;
+    recommendations: MatchRecommendation[];
+    error: string | null;
+  } | null>(null);
+  const currentResult = result?.intent === intent && result.revision === plazaRefreshKey ? result : null;
 
-  const fetchRecommendations = useCallback(async (targetIntent: UserIntent) => {
-    setLoadingRecs(true);
-    try {
-      const res = await api.recommend(targetIntent);
-      setRecommendations(res.recommendations);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoadingRecs(false);
-    }
-  }, []);
+  useEffect(() => writePreferences(preferences), [preferences]);
 
   useEffect(() => {
     api
       .bingyanStatus()
-      .then((st) => {
-        setBingyanStatus(st);
-        if (st.free_slots.length > 0) {
-          setIntent((prev) => ({ ...prev, free_slots: st.free_slots }));
-        }
-      })
+      .then(setBingyanStatus)
       .catch(console.error);
-    api.getContracts().then(setContracts).catch(console.error);
+
   }, []);
 
+  // 推荐请求：220ms 防抖 + 取消上一次，避免连点偏好时并发乱序、旧结果覆盖新结果。
   useEffect(() => {
-    fetchRecommendations(intent);
-  }, [intent, fetchRecommendations, plazaRefreshKey]);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      api
+        .recommend(intent, controller.signal)
+        .then((res) => {
+          if (!controller.signal.aborted) {
+            setResult({ intent, revision: plazaRefreshKey, recommendations: res.recommendations, error: null });
+          }
+        })
+        .catch((err) => {
+          if (controller.signal.aborted) return;
+          setResult({ intent, revision: plazaRefreshKey, recommendations: [], error: err instanceof Error ? err.message : String(err) });
+        });
+    }, 220);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [intent, plazaRefreshKey]);
 
   const handleSceneChange = (scene: SceneType) => {
-    setIntent((prev) => ({
-      ...prev,
-      scene,
-      ...SCENE_DEFAULTS[scene],
-    }));
+    if (scene === intent.scene) return;
+    setPreferences((prev) => ({ ...prev, scene }));
   };
 
   const handleContractCreated = (ticket: ContractTicket) => {
-    setContracts((prev) => [ticket, ...prev]);
+    upsert(ticket);
     setSelectedContractId(ticket.id);
   };
 
   const handleUpdateContract = (updated: ContractTicket) => {
-    setContracts((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    upsert(updated);
     if (updated.status === 'archived') {
-      // Refresh pool so updated reliability_score propagates back immediately!
+      // 归档后刷新推荐，让更新后的靠谱分回到排序里
       setPlazaRefreshKey((k) => k + 1);
     }
   };
 
   const activeContractsCount = contracts.filter(
-    (c) => c.status === 'confirmed' || c.status === 'checked_in',
+    (c) => (c.status === 'pending' && c.direction === 'incoming') || c.status === 'confirmed' || c.status === 'checked_in',
   ).length;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F6F5F2] text-[#141517]">
+    <div className="min-h-screen flex flex-col bg-canvas text-ink">
       <Navbar
+        profile={profile}
         activeTab={activeTab}
         onChangeTab={setActiveTab}
         contractsCount={activeContractsCount}
@@ -141,14 +132,16 @@ export function App() {
         onOpenPublishModal={() => setPublishOpen(true)}
       />
 
-      <main className="flex-1">
+      <main className="flex-1 pb-20 md:pb-0">
         {activeTab === 'curated' && (
           <CuratedMatchView
+            key={intent.scene}
             intent={intent}
             onChangeScene={handleSceneChange}
-            onQuickUpdateIntent={(patch) => setIntent((prev) => ({ ...prev, ...patch }))}
-            recommendations={recommendations}
-            loading={loadingRecs}
+            recommendations={currentResult?.recommendations ?? []}
+            loading={currentResult === null}
+            error={currentResult?.error ?? null}
+            onRetry={() => setPlazaRefreshKey((k) => k + 1)}
             onOpenProfileDrawer={() => setDrawerOpen(true)}
             onContractCreated={handleContractCreated}
             onGoToContracts={(cid) => {
@@ -161,7 +154,9 @@ export function App() {
         {activeTab === 'plaza' && (
           <PlazaGridView
             userIntent={intent}
+            myAvatarSeed={profile?.avatar.seed}
             refreshKey={plazaRefreshKey}
+            onEditAvailability={() => setDrawerOpen(true)}
             onOpenPublishModal={() => setPublishOpen(true)}
             onContractCreated={handleContractCreated}
             onGoToContracts={() => setActiveTab('contracts')}
@@ -169,39 +164,69 @@ export function App() {
         )}
 
         {activeTab === 'contracts' && (
-          <ContractsView
+          <>
+          {ticketError && <div role="alert" className="mx-auto max-w-5xl px-6 pt-5 text-sm text-danger">约定同步失败 <button className="underline" onClick={refresh}>重试</button></div>}
+          {loadingTickets ? !ticketError && <p className="p-8 text-center text-sm text-ink-2">正在读取约定…</p> : <ContractsView
             contracts={contracts}
             selectedContractId={selectedContractId}
+            onSelectContract={setSelectedContractId}
             onUpdateContract={handleUpdateContract}
             onGoDiscover={() => setActiveTab('curated')}
-          />
+          />}
+          </>
         )}
 
         {activeTab === 'lab' && <AlgorithmLabView />}
       </main>
 
       <ProfileDrawer
+        key={drawerOpen ? 'profile-open' : 'profile-closed'}
         open={drawerOpen}
+        profile={profile}
+        profileLoading={profileLoading}
+        profileError={profileError}
+        onProfileChange={updateProfile}
+        onRetryProfile={() => {
+          setProfileLoading(true);
+          setProfileError(false);
+          setProfileReload((n) => n + 1);
+        }}
         onClose={() => setDrawerOpen(false)}
         intent={intent}
-        onUpdateIntent={setIntent}
+        onUpdateIntent={(next, slotsEdited) => {
+          setPreferences((prev) => ({
+            ...prev,
+            campus: next.campus,
+            manualSlots: slotsEdited ? next.free_slots : prev.manualSlots,
+            scenes: { ...prev.scenes, [next.scene]: scenePreferences(next) },
+          }));
+        }}
         bingyanStatus={bingyanStatus}
         onBingyanStatusChange={(st) => {
           setBingyanStatus(st);
-          if (st.free_slots.length > 0) {
-            setIntent((prev) => ({ ...prev, free_slots: st.free_slots }));
+          if (st.schedule_synced) {
+            setPreferences((prev) => ({ ...prev, manualSlots: null }));
           }
+        }}
+        onOpenLab={() => {
+          setDrawerOpen(false);
+          setActiveTab('lab');
         }}
       />
 
       <PublishModal
+        key={publishOpen ? 'publish-open' : 'publish-closed'}
         open={publishOpen}
+        profile={profile}
+        profileLoading={profileLoading}
+        onProfileChange={updateProfile}
         onClose={() => setPublishOpen(false)}
         defaultCampus={intent.campus}
         defaultFreeSlots={intent.free_slots}
         userIntent={intent}
         onPublished={() => {
           setPlazaRefreshKey((k) => k + 1);
+          setActiveTab('plaza');
         }}
         onInstantContract={(ticket) => {
           handleContractCreated(ticket);

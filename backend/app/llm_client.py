@@ -27,11 +27,11 @@ async def generate_partner_reply(
     to realistic HUST scene-grounded responses seamlessly.
     """
     base, key, model = _llm_config()
-    if base and key:
+    if os.getenv("MATCHUST_REMOTE_DEMO_CHAT") == "1" and base and key:
         sys_prompt = (
             f"你是华中科技大学学生「{ticket.partner_alias}」（{ticket.partner_major}，{ticket.partner_campus}）。"
             f"你和对方在 Matchust 上达成了一次纯粹非恋爱的单次搭子约定：{ticket.slot_label} 在 {ticket.location}，"
-            f"约定边界：{'、'.join(ticket.boundary_agreements)}，碰面暗号：#{ticket.ticket_code[-4:]}。"
+            f"约定边界：{'、'.join(ticket.boundary_agreements)}。"
             "请用自然、简洁、友好、有边界感的华科大学生口吻回复对方（1-2句话，不超过55字，不要油腻、不要表情包轰炸）。"
         )
         msgs = [{"role": "system", "content": sys_prompt}]

@@ -27,6 +27,7 @@ class BingyanClient:
         self.api_key: Optional[str] = None
         self.cached_profile: Optional[Dict] = None
         self.cached_free_slots: List[str] = list(DEFAULT_USER_FREE_SLOTS)
+        self.schedule_synced = False
         self.completed_courses_count: int = 0
         self.completed_courses_sample: List[str] = []
         self.live_badminton_matches: List[LinkedResource] = []
@@ -57,21 +58,28 @@ class BingyanClient:
                 if resp_me.status_code >= 400:
                     self.disconnect()
                     return False, f"冰岩开放平台返回错误 HTTP {resp_me.status_code}"
-                self.cached_profile = resp_me.json()
+                profile = resp_me.json()
+                avatar = profile.get('avatar') if isinstance(profile, dict) else None
+                self.cached_profile = {'avatar': avatar} if isinstance(avatar, str) and avatar.startswith('https://') else {}
 
-                today = dt.date.today()
+                today = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date()
                 start_str = today.isoformat()
                 end_str = (today + dt.timedelta(days=6)).isoformat()
+                self.cached_free_slots = []
+                self.schedule_synced = False
                 try:
                     resp_sched = await client.get(
                         "/v1/schedule/days",
-                        params={"start": start_str, "end": end_str},
+                        params={"from": start_str, "to": end_str},
                         headers=self._headers(),
                     )
                     if resp_sched.status_code == 200:
-                        self.cached_free_slots = self._extract_zk_free_slots(resp_sched.json())
-                except Exception:
-                    self.cached_free_slots = list(DEFAULT_USER_FREE_SLOTS)
+                        free_slots = self._extract_zk_free_slots(resp_sched.json())
+                        if free_slots is not None:
+                            self.cached_free_slots = free_slots
+                            self.schedule_synced = True
+                except (httpx.RequestError, ValueError):
+                    pass
 
                 try:
                     resp_comp = await client.get("/v1/me/courses/completed", headers=self._headers())
@@ -144,50 +152,55 @@ class BingyanClient:
                     self.live_wiki_packs = []
 
             return True, None
-        except httpx.RequestError as exc:
+        except (httpx.RequestError, ValueError):
             self.disconnect()
-            return False, f"无法连接冰岩开放平台：{exc}"
+            return False, "无法读取冰岩账号，请检查网络或凭据"
 
     def disconnect(self) -> None:
         self.api_key = None
         self.cached_profile = None
         self.cached_free_slots = list(DEFAULT_USER_FREE_SLOTS)
+        self.schedule_synced = False
         self.completed_courses_count = 0
         self.completed_courses_sample = []
         self.live_badminton_matches = []
         self.live_wiki_packs = []
 
-    def _extract_zk_free_slots(self, schedule_payload: Dict | List) -> List[str]:
-        day_codes = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
-        busy: set[str] = set()
-        days = (
-            schedule_payload
-            if isinstance(schedule_payload, list)
-            else schedule_payload.get("days", schedule_payload.get("items", []))
-        )
-        if isinstance(days, list):
-            for d in days:
-                date_str = d.get("date") if isinstance(d, dict) else None
-                courses = d.get("courses", d.get("items", [])) if isinstance(d, dict) else []
-                if not date_str:
-                    continue
-                try:
-                    wd = dt.date.fromisoformat(str(date_str)[:10]).weekday()
-                except ValueError:
-                    continue
-                code = day_codes[wd]
-                for c in courses or []:
-                    sec = str(c.get("sections", c.get("start_section", c.get("start_time", ""))))
-                    if any(x in sec for x in ["1", "2", "3", "4", "08:", "09:", "10:"]):
-                        busy.add(f"{code}_am")
-                    if any(x in sec for x in ["5", "6", "7", "8", "14:", "15:", "16:"]):
-                        busy.add(f"{code}_pm")
-                    if any(x in sec for x in ["9", "10", "11", "12", "18:", "19:", "20:"]):
-                        busy.add(f"{code}_eve")
+    def _extract_zk_free_slots(self, schedule_payload: object) -> Optional[List[str]]:
+        if not isinstance(schedule_payload, dict) or not isinstance(schedule_payload.get("days"), list):
+            return None
 
-        all_slots = [f"{d}_{p}" for d in day_codes for p in ("am", "pm", "eve")]
-        free = [s for s in all_slots if s not in busy]
-        return free if free else list(DEFAULT_USER_FREE_SLOTS)
+        day_codes = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+        periods = (("am", 1, 4), ("pm", 5, 8), ("eve", 9, 12))
+        available: Dict[int, List[str]] = {}
+        for day in schedule_payload["days"]:
+            if not isinstance(day, dict) or day.get("in_term") is not True:
+                continue
+            weekday = day.get("weekday")
+            lessons = day.get("lessons")
+            events = day.get("events")
+            if type(weekday) is not int or not 1 <= weekday <= 7:
+                continue
+            if not isinstance(lessons, list) or not isinstance(events, list):
+                continue
+
+            ranges = [(lesson.get("start_period"), lesson.get("end_period")) for lesson in lessons if isinstance(lesson, dict)]
+            ranges.extend((event.get("period"), event.get("period")) for event in events if isinstance(event, dict))
+            if len(ranges) != len(lessons) + len(events) or any(
+                type(start) is not int or type(end) is not int or not 1 <= start <= end <= 12
+                for start, end in ranges
+            ):
+                continue
+
+            available[weekday] = [
+                f"{day_codes[weekday - 1]}_{label}"
+                for label, first, last in periods
+                if not any(start <= last and end >= first for start, end in ranges)
+            ]
+
+        if not available:
+            return None
+        return [slot for weekday in sorted(available) for slot in available[weekday]]
 
     async def schedule_push_notification(
         self, title: str, content: str, delay_minutes: int = 1
@@ -223,8 +236,8 @@ class BingyanClient:
                     idem_key,
                     f"冰岩通知接口返回 HTTP {resp.status_code}（请确认 Key 已勾选 notifications:self:write 权限）",
                 )
-        except Exception as exc:
-            return False, idem_key, f"推送请求异常：{exc}"
+        except Exception:
+            return False, idem_key, "推送请求异常，请稍后重试"
 
     async def cancel_push_notification(self, notification_id: Optional[str]) -> bool:
         if not self.is_connected or not notification_id or notification_id.startswith("sandbox-"):
@@ -252,5 +265,5 @@ class BingyanClient:
                 if resp.status_code in (200, 201, 204):
                     return True, f"已成功调用冰岩羽球接口完成真实报名（活动 ID: {match_id}）！"
                 return False, f"冰岩羽球报名返回 HTTP {resp.status_code}（请检查 badminton:self:write 权限）"
-        except Exception as exc:
-            return False, f"羽球报名请求异常：{exc}"
+        except Exception:
+            return False, "羽球报名请求异常，请稍后重试"

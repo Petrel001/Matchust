@@ -50,3 +50,19 @@ frontend/.env
 .DS_Store
 Thumbs.db
 *.swp
+
+# Local credentials, uploads, logs and SQLite sidecars
+*.db-*
+*.sqlite-*
+*.sqlite3-*
+*.log
+*.pem
+*.p12
+*.pfx
+*.key
+.envrc
+.env.*.local
+*.bak
+backend/uploads/
+backend/backups/
+backend/private/

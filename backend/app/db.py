@@ -1,34 +1,51 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import sqlite3
+import uuid
+from contextlib import closing, contextmanager
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, Iterator, List, Optional
 
 from app.data.hust_sandbox import DEFAULT_USER_FREE_SLOTS, SANDBOX_CANDIDATES
 from app.schemas import (
+    AvatarOptions,
     CampusZone,
     CandidateProfile,
     ChatMessage,
     ContractTicket,
     LinkedResource,
+    MemberProfile,
+    Portrait,
     SceneType,
 )
 
 DB_PATH = Path(__file__).resolve().parent.parent / "matchust.db"
 
 
-def _conn() -> sqlite3.Connection:
-    conn = sqlite3.connect(str(DB_PATH))
-    conn.row_factory = sqlite3.Row
-    return conn
+@contextmanager
+def _conn() -> Iterator[sqlite3.Connection]:
+    with closing(sqlite3.connect(str(DB_PATH))) as conn:
+        conn.row_factory = sqlite3.Row
+        with conn:
+            yield conn
 
 
 def init_db() -> None:
     with _conn() as conn:
         conn.executescript(
             """
+            CREATE TABLE IF NOT EXISTS avatar_profiles (
+                id TEXT PRIMARY KEY,
+                owner_hash TEXT NOT NULL UNIQUE,
+                nickname TEXT NOT NULL,
+                options TEXT NOT NULL DEFAULT '{}',
+                photo BLOB,
+                photo_version TEXT
+            );
+
             CREATE TABLE IF NOT EXISTS candidates (
                 id TEXT PRIMARY KEY,
                 alias TEXT NOT NULL,
@@ -54,6 +71,16 @@ def init_db() -> None:
                 popularity_load INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS contract_parties (
+                contract_id TEXT PRIMARY KEY,
+                sender_id TEXT NOT NULL,
+                recipient_id TEXT,
+                campus TEXT NOT NULL,
+                major TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS parties_sender ON contract_parties(sender_id);
+            CREATE INDEX IF NOT EXISTS parties_recipient ON contract_parties(recipient_id);
 
             CREATE TABLE IF NOT EXISTS contracts (
                 id TEXT PRIMARY KEY,
@@ -94,6 +121,7 @@ def init_db() -> None:
                 FOREIGN KEY (contract_id) REFERENCES contracts(id)
             );
 
+            CREATE INDEX IF NOT EXISTS messages_ticket ON messages(contract_id);
             CREATE TABLE IF NOT EXISTS user_prefs (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
                 nickname TEXT NOT NULL,
@@ -163,11 +191,54 @@ def init_db() -> None:
             )
 
 
+def _portrait(seed: str, options: Optional[str], version: Optional[str]) -> Portrait:
+    return Portrait(seed=seed, options=AvatarOptions.model_validate_json(options or "{}"),
+                    photo_url=f"/api/avatars/{seed}/{version}.webp" if version else None)
+
+
+def get_profile(owner_hash: str) -> Optional[MemberProfile]:
+    with _conn() as conn:
+        row = conn.execute("SELECT id, nickname, options, photo_version FROM avatar_profiles WHERE owner_hash = ?", (owner_hash,)).fetchone()
+        if row is None:
+            return None
+        return MemberProfile(nickname=row['nickname'], avatar=_portrait(row['id'], row['options'], row['photo_version']))
+
+
+def register_profile(owner_hash: str, nickname: str) -> MemberProfile:
+    with _conn() as conn:
+        conn.execute("INSERT INTO avatar_profiles (id, owner_hash, nickname) VALUES (?, ?, ?) ON CONFLICT(owner_hash) DO NOTHING",
+                     (uuid.uuid4().hex, owner_hash, nickname))
+    profile = get_profile(owner_hash)
+    assert profile is not None
+    return profile
+
+
+def save_avatar(owner_hash: str, options: AvatarOptions, photo: Optional[bytes]) -> Optional[MemberProfile]:
+    version = hashlib.sha256(photo).hexdigest()[:24] if photo else None
+    with _conn() as conn:
+        conn.execute("UPDATE avatar_profiles SET options = ?, photo = ?, photo_version = ? WHERE owner_hash = ?",
+                     (options.model_dump_json(exclude_none=True), photo, version, owner_hash))
+    return get_profile(owner_hash)
+
+
+def avatar_photo(profile_id: str, version: str) -> Optional[bytes]:
+    with _conn() as conn:
+        row = conn.execute("SELECT photo FROM avatar_profiles WHERE id = ? AND photo_version = ?", (profile_id, version)).fetchone()
+        return row['photo'] if row else None
+
+
+_CANDIDATE_SELECT = """
+    SELECT candidates.*, avatar_profiles.options, avatar_profiles.photo_version
+    FROM candidates LEFT JOIN avatar_profiles ON avatar_profiles.id = candidates.avatar_seed
+"""
+
+
 def _row_to_candidate(row: sqlite3.Row) -> CandidateProfile:
     return CandidateProfile(
         id=row["id"],
         alias=row["alias"],
         avatar_seed=row["avatar_seed"],
+        avatar=_portrait(row['avatar_seed'], row['options'], row['photo_version']) if row['options'] is not None else None,
         avatar_color=row["avatar_color"],
         scene=SceneType(row["scene"]),
         campus=CampusZone(row["campus"]),
@@ -192,13 +263,13 @@ def _row_to_candidate(row: sqlite3.Row) -> CandidateProfile:
 
 def list_candidates() -> List[CandidateProfile]:
     with _conn() as conn:
-        rows = conn.execute("SELECT * FROM candidates ORDER BY created_at DESC").fetchall()
+        rows = conn.execute(_CANDIDATE_SELECT + " ORDER BY candidates.created_at DESC").fetchall()
         return [_row_to_candidate(r) for r in rows]
 
 
 def get_candidate(cand_id: str) -> Optional[CandidateProfile]:
     with _conn() as conn:
-        row = conn.execute("SELECT * FROM candidates WHERE id = ?", (cand_id,)).fetchone()
+        row = conn.execute(_CANDIDATE_SELECT + " WHERE candidates.id = ?", (cand_id,)).fetchone()
         return _row_to_candidate(row) if row else None
 
 
@@ -242,16 +313,62 @@ def insert_candidate(c: CandidateProfile) -> CandidateProfile:
     return c
 
 
-def bump_candidate_reliability(cand_id: str, delta: float) -> None:
+def check_in_contract(contract_id: str, msg: ChatMessage) -> bool:
     with _conn() as conn:
-        row = conn.execute(
-            "SELECT reliability_score FROM candidates WHERE id = ?", (cand_id,)
-        ).fetchone()
-        if row:
-            next_score = min(1.0, max(0.5, round(float(row["reliability_score"]) + delta, 3)))
+        result = conn.execute(
+            """
+            UPDATE contracts SET status = 'checked_in', checked_in = 1, checked_in_at = ?
+            WHERE id = ? AND status = 'confirmed'
+            """,
+            (msg.created_at, contract_id),
+        )
+        if result.rowcount == 0:
+            return False
+        _insert_message(conn, contract_id, msg)
+        return True
+
+
+def record_contract_feedback(ticket: ContractTicket, rating: int, tags: List[str], msg: ChatMessage) -> bool:
+    with _conn() as conn:
+        result = conn.execute(
+            """
+            UPDATE contracts SET status = 'archived', feedback_rating = ?, feedback_tags = ?
+            WHERE id = ? AND status = 'checked_in' AND feedback_rating IS NULL
+            """,
+            (rating, json.dumps(tags, ensure_ascii=False), ticket.id),
+        )
+        if result.rowcount == 0:
+            return False
+        delta = 0.015 if rating >= 4 else (-0.04 if rating <= 2 else 0.0)
+        if ticket.candidate_id and delta:
             conn.execute(
-                "UPDATE candidates SET reliability_score = ? WHERE id = ?", (next_score, cand_id)
+                "UPDATE candidates SET reliability_score = MIN(1.0, MAX(0.5, ROUND(reliability_score + ?, 3))) WHERE id = ?",
+                (delta, ticket.candidate_id),
             )
+        _insert_message(conn, ticket.id, msg)
+        return True
+
+
+def archive_contract(contract_id: str) -> None:
+    with _conn() as conn:
+        conn.execute("UPDATE contracts SET status = 'archived' WHERE id = ?", (contract_id,))
+
+
+def update_contract_push(contract_id: str, scheduled: bool, notification_id: str | None, preview: str | None) -> bool:
+    with _conn() as conn:
+        result = conn.execute(
+            """
+            UPDATE contracts SET push_scheduled = ?, push_notification_id = ?, push_preview = ?
+            WHERE id = ? AND status != 'archived'
+            """,
+            (scheduled, notification_id, preview, contract_id),
+        )
+        return result.rowcount > 0
+
+
+def mark_badminton_applied(contract_id: str) -> None:
+    with _conn() as conn:
+        conn.execute("UPDATE contracts SET badminton_applied = 1 WHERE id = ?", (contract_id,))
 
 
 def _row_to_contract(row: sqlite3.Row, msgs: List[ChatMessage]) -> ContractTicket:
@@ -263,6 +380,9 @@ def _row_to_contract(row: sqlite3.Row, msgs: List[ChatMessage]) -> ContractTicke
         candidate_id=row["candidate_id"],
         scene=SceneType(row["scene"]),
         partner_alias=row["partner_alias"],
+        post_headline=row["post_headline"],
+        partner_is_sandbox=row["partner_is_sandbox"],
+        partner_avatar=_portrait(row['avatar_seed'], row['options'], row['photo_version']) if row['avatar_seed'] else None,
         partner_avatar_color=row["partner_avatar_color"],
         partner_campus=row["partner_campus"],
         partner_major=row["partner_major"],
@@ -289,60 +409,91 @@ def _row_to_contract(row: sqlite3.Row, msgs: List[ChatMessage]) -> ContractTicke
     )
 
 
-def list_messages(contract_id: str) -> List[ChatMessage]:
-    with _conn() as conn:
-        rows = conn.execute(
-            "SELECT * FROM messages WHERE contract_id = ? ORDER BY rowid ASC", (contract_id,)
-        ).fetchall()
-        return [
-            ChatMessage(
-                id=r["id"],
-                sender=r["sender"],
-                content=r["content"],
-                created_at=r["created_at"],
-            )
-            for r in rows
-        ]
+def _insert_message(conn: sqlite3.Connection, contract_id: str, msg: ChatMessage) -> None:
+    conn.execute(
+        "INSERT INTO messages (id, contract_id, sender, content, created_at) VALUES (?, ?, ?, ?, ?)",
+        (msg.id, contract_id, msg.sender, msg.content, msg.created_at),
+    )
 
 
 def add_message(contract_id: str, msg: ChatMessage) -> ChatMessage:
     with _conn() as conn:
-        conn.execute(
-            "INSERT INTO messages (id, contract_id, sender, content, created_at) VALUES (?, ?, ?, ?, ?)",
-            (msg.id, contract_id, msg.sender, msg.content, msg.created_at),
-        )
+        _insert_message(conn, contract_id, msg)
     return msg
 
 
-def list_contracts() -> List[ContractTicket]:
+_CONTRACT_SELECT = """
+    SELECT contracts.*, candidates.headline AS post_headline, candidates.is_sandbox AS partner_is_sandbox,
+           candidates.avatar_seed, avatar_profiles.options, avatar_profiles.photo_version,
+           sender.id AS sender_id, sender.nickname, sender.options AS sender_options,
+           sender.photo_version AS sender_photo, parties.campus, parties.major,
+           parties.recipient_id, recipient.owner_hash = :owner AS incoming
+    FROM contracts
+    LEFT JOIN contract_parties parties ON parties.contract_id = contracts.id
+    LEFT JOIN avatar_profiles sender ON sender.id = parties.sender_id
+    LEFT JOIN avatar_profiles recipient ON recipient.id = parties.recipient_id
+    LEFT JOIN candidates ON candidates.id = contracts.candidate_id
+    LEFT JOIN avatar_profiles ON avatar_profiles.id = candidates.avatar_seed
+    WHERE ((:owner IS NULL AND parties.contract_id IS NULL)
+           OR sender.owner_hash = :owner OR recipient.owner_hash = :owner)
+"""
+
+
+def list_contracts(owner: str | None, contract_id: str | None = None) -> List[ContractTicket]:
+    query = _CONTRACT_SELECT
+    if contract_id:
+        query += " AND contracts.id = :id"
     with _conn() as conn:
-        rows = conn.execute("SELECT * FROM contracts ORDER BY rowid DESC").fetchall()
-        out: List[ContractTicket] = []
-        for r in rows:
-            m_rows = conn.execute(
-                "SELECT * FROM messages WHERE contract_id = ? ORDER BY rowid ASC", (r["id"],)
-            ).fetchall()
-            msgs = [
-                ChatMessage(
-                    id=m["id"], sender=m["sender"], content=m["content"], created_at=m["created_at"]
-                )
-                for m in m_rows
-            ]
-            out.append(_row_to_contract(r, msgs))
-        return out
+        conn.execute("BEGIN")
+        rows = conn.execute(query + " ORDER BY contracts.rowid DESC", {"owner": owner, "id": contract_id}).fetchall()
+        tickets = {}
+        for row in rows:
+            ticket = _row_to_contract(row, [])
+            if row['recipient_id']:
+                ticket.direction = 'incoming' if row['incoming'] else 'outgoing'
+            if row['incoming']:
+                ticket.partner_alias = row['nickname']
+                ticket.partner_avatar = _portrait(row['sender_id'], row['sender_options'], row['sender_photo'])
+                ticket.partner_major = row['major']
+                ticket.partner_campus = row['campus']
+                ticket.verified_bingyan = False
+                ticket.candidate_id = ''
+            if ticket.status in ('pending', 'declined', 'withdrawn'):
+                ticket.ticket_code = ''
+            tickets[ticket.id] = ticket
+        # Batch message reads within the same snapshot as the ticket states.
+        ids = list(tickets)
+        for start in range(0, len(ids), 500):
+            batch = ids[start:start + 500]
+            marks = ','.join('?' for _ in batch)
+            for m in conn.execute(f'SELECT * FROM messages WHERE contract_id IN ({marks}) ORDER BY rowid', batch):
+                ticket = tickets[m['contract_id']]
+                sender = m['sender']
+                if ticket.direction == 'incoming' and sender != 'system':
+                    sender = 'partner' if sender == 'me' else 'me'
+                ticket.messages.append(ChatMessage(id=m['id'], sender=sender, content=m['content'], created_at=m['created_at']))
+        return list(tickets.values())
 
 
-def get_contract(contract_id: str) -> Optional[ContractTicket]:
+def get_contract(contract_id: str, owner: str | None) -> Optional[ContractTicket]:
+    return next(iter(list_contracts(owner, contract_id)), None)
+
+
+def decide_invite(contract_id: str, status: str) -> bool:
     with _conn() as conn:
-        row = conn.execute("SELECT * FROM contracts WHERE id = ?", (contract_id,)).fetchone()
-        if not row:
-            return None
-        msgs = list_messages(contract_id)
-        return _row_to_contract(row, msgs)
+        result = conn.execute("UPDATE contracts SET status = ? WHERE id = ? AND status = 'pending'", (status, contract_id))
+        return result.rowcount == 1
 
 
-def save_contract(t: ContractTicket) -> ContractTicket:
+def save_contract(t: ContractTicket, sender: str | None, recipient: str | None,
+                  campus: str, major: str, opener: ChatMessage) -> bool:
     with _conn() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        if recipient and conn.execute("""
+            SELECT 1 FROM contract_parties p JOIN contracts c ON c.id = p.contract_id
+            WHERE p.sender_id = ? AND c.candidate_id = ? AND c.status IN ('pending', 'confirmed', 'checked_in')
+        """, (sender, t.candidate_id)).fetchone():
+            return False
         conn.execute(
             """
             INSERT INTO contracts (
@@ -353,16 +504,7 @@ def save_contract(t: ContractTicket) -> ContractTicket:
                 push_preview, badminton_applied, linked_resource, checked_in, checked_in_at,
                 feedback_tags, feedback_rating
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
-                status=excluded.status,
-                push_scheduled=excluded.push_scheduled,
-                push_notification_id=excluded.push_notification_id,
-                push_preview=excluded.push_preview,
-                badminton_applied=excluded.badminton_applied,
-                checked_in=excluded.checked_in,
-                checked_in_at=excluded.checked_in_at,
-                feedback_tags=excluded.feedback_tags,
-                feedback_rating=excluded.feedback_rating
+
             """,
             (
                 t.id,
@@ -396,4 +538,8 @@ def save_contract(t: ContractTicket) -> ContractTicket:
                 t.feedback_rating,
             ),
         )
-    return t
+        if sender:
+            conn.execute('INSERT INTO contract_parties (contract_id, sender_id, recipient_id, campus, major) VALUES (?, ?, ?, ?, ?)',
+                         (t.id, sender, recipient, campus, major))
+        _insert_message(conn, t.id, opener)
+    return True

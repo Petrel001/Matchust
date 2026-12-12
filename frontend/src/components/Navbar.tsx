@@ -1,7 +1,7 @@
-import React from 'react';
-import { Plus } from 'lucide-react';
-import { AvatarPortrait } from './AvatarPortrait';
-import type { BingyanStatusResponse } from '../types';
+import { LayoutGrid, Plus, Sparkles, Ticket, User } from 'lucide-react';
+import { GeneratedAvatar } from './GeneratedAvatar';
+import { Button } from './ui/Button';
+import type { BingyanStatusResponse, MemberProfile } from '../types';
 
 export type NavTab = 'curated' | 'plaza' | 'contracts' | 'lab';
 
@@ -10,110 +10,149 @@ interface NavbarProps {
   onChangeTab: (tab: NavTab) => void;
   contractsCount: number;
   bingyanStatus: BingyanStatusResponse | null;
+  profile: MemberProfile | null;
   onOpenProfileDrawer: () => void;
   onOpenPublishModal: () => void;
 }
 
-export const Navbar: React.FC<NavbarProps> = ({
+const NAV_ITEMS: { id: NavTab; label: string }[] = [
+  { id: 'curated', label: '今日推荐' },
+  { id: 'plaza', label: '搭子广场' },
+  { id: 'contracts', label: '我的约定' },
+];
+
+export function BrandMark({ size = 22 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" className="shrink-0">
+      <circle cx="9.5" cy="12" r="6.5" fill="#1F2329" />
+      <circle cx="14.5" cy="12" r="6.5" fill="#156A54" fillOpacity="0.88" />
+    </svg>
+  );
+}
+
+/** 顶部导航（桌面）+ 底部 Tab（移动端）。 */
+export function Navbar({
   activeTab,
   onChangeTab,
   contractsCount,
   bingyanStatus,
+  profile,
   onOpenProfileDrawer,
   onOpenPublishModal,
-}) => {
-  const navItems: { id: NavTab; label: string; count?: number }[] = [
-    { id: 'curated', label: '今日推荐' },
-    { id: 'plaza', label: '搭子广场' },
-    { id: 'contracts', label: '我的约定', count: contractsCount > 0 ? contractsCount : undefined },
-  ];
-
+}: NavbarProps) {
   const isConnected = Boolean(bingyanStatus?.connected);
 
+  const mobileTabs = [
+    { id: 'curated' as const, label: '推荐', icon: Sparkles, count: 0 },
+    { id: 'plaza' as const, label: '广场', icon: LayoutGrid, count: 0 },
+    { id: 'contracts' as const, label: '约定', icon: Ticket, count: contractsCount },
+  ];
+
   return (
-    <header className="sticky top-0 z-30 bg-[#F6F5F2]/85 backdrop-blur-md border-b border-[#E8E6E0]">
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 h-15 flex items-center justify-between gap-4">
-        {/* Left: Minimalist Brand */}
-        <div className="flex items-center gap-7">
-          <button
-            onClick={() => onChangeTab('curated')}
-            className="flex items-center gap-2 focus:outline-none group"
-          >
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" className="shrink-0">
-              <circle cx="9.5" cy="12" r="6.5" fill="#141517" />
-              <circle cx="14.5" cy="12" r="6.5" fill="#156A54" fillOpacity="0.88" />
-            </svg>
-            <span className="text-[17px] font-bold tracking-[-0.02em] text-[#141517]">
-              Matchust
-            </span>
-          </button>
+    <>
+      <header className="sticky top-0 z-30 bg-surface/90 backdrop-blur-md border-b border-line">
+        <div className="max-w-5xl mx-auto h-14 px-4 sm:px-6 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-6">
+            <button
+              onClick={() => onChangeTab('curated')}
+              className="flex items-center gap-2 rounded-md"
+              aria-label="Matchust 首页"
+            >
+              <BrandMark />
+              <span className="text-[16px] font-semibold tracking-[-0.01em] text-ink">Matchust</span>
+            </button>
 
-          {/* Primary Consumer Nav (Luma-style clean text links) */}
-          <nav className="flex items-center gap-1">
-            {navItems.map((item) => {
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => onChangeTab(item.id)}
-                  className={`px-3.5 py-1.5 rounded-full text-[14px] whitespace-nowrap transition-colors flex items-center gap-1.5 focus:outline-none ${
-                    active
-                      ? 'font-semibold text-[#141517] bg-white shadow-2xs border border-black/[0.06]'
-                      : 'font-medium text-[#666B73] hover:text-[#141517]'
-                  }`}
-                >
-                  <span>{item.label}</span>
-                  {item.count !== undefined && (
-                    <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[11px] font-semibold bg-[#156A54] text-white">
-                      {item.count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
+            <nav className="hidden md:flex items-center gap-1">
+              {NAV_ITEMS.map((item) => {
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => onChangeTab(item.id)}
+                    aria-current={active ? 'page' : undefined}
+                    className={`h-8 px-3 rounded-lg text-[14px] inline-flex items-center gap-1.5 transition-colors ${
+                      active ? 'bg-fill text-ink font-semibold' : 'text-ink-2 font-medium hover:text-ink'
+                    }`}
+                  >
+                    {item.label}
+                    {item.id === 'contracts' && contractsCount > 0 && (
+                      <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[11px] font-semibold bg-brand text-white">
+                        {contractsCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
 
-        {/* Right: Actions & Personal Profile Trigger */}
-        <div className="flex items-center gap-2.5">
-          <button
-            onClick={() => onChangeTab('lab')}
-            className={`hidden sm:inline-flex px-2.5 py-1.5 rounded-lg text-[13px] whitespace-nowrap transition-colors ${
-              activeTab === 'lab'
-                ? 'text-[#141517] font-semibold bg-black/[0.05]'
-                : 'text-[#8A8F98] hover:text-[#141517]'
-            }`}
-          >
-            算法评测
-          </button>
+          <div className="flex items-center gap-2.5">
+            <button
+              onClick={() => onChangeTab('lab')}
+              aria-current={activeTab === 'lab' ? 'page' : undefined}
+              className={`hidden md:inline-flex h-8 px-2.5 items-center rounded-lg text-[13px] transition-colors ${
+                activeTab === 'lab' ? 'bg-fill text-ink font-medium' : 'text-ink-3 hover:text-ink'
+              }`}
+            >
+              算法评测
+            </button>
 
-          <button
-            onClick={onOpenPublishModal}
-            className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#141517] hover:bg-[#2A2C30] text-white text-[13px] font-medium whitespace-nowrap transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>发需求</span>
-          </button>
+            <Button size="sm" onClick={onOpenPublishModal}>
+              <Plus className="w-3.5 h-3.5" />
+              发需求
+            </Button>
 
-          <button
-            onClick={onOpenProfileDrawer}
-            className="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-full bg-white border border-[#E6E4DD] hover:border-[#CFCBC2] transition-colors"
-            title="编辑我的搭子名片与冰岩账号同步"
-          >
-            <div className="relative">
-              <AvatarPortrait seed="MY_HUST" size="sm" className="!w-7 !h-7" />
+            <button
+              onClick={onOpenProfileDrawer}
+              aria-label="我的名片"
+              title="我的名片"
+              className="relative rounded-full"
+            >
+              <GeneratedAvatar seed="MY_HUST" portrait={profile?.avatar} size={32} />
               <span
-                className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white ${
-                  isConnected ? 'bg-[#156A54]' : 'bg-[#C4BFAF]'
+                className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-surface ${
+                  isConnected ? 'bg-brand' : 'bg-[#C4BFAF]'
                 }`}
               />
-            </div>
-            <span className="text-[13px] font-medium text-[#3C4043] hidden sm:inline whitespace-nowrap">
-              我的名片
-            </span>
-          </button>
+            </button>
+          </div>
         </div>
-      </div>
-    </header>
+      </header>
+
+      <nav
+        aria-label="主导航"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-surface border-t border-line flex pb-[env(safe-area-inset-bottom)]"
+      >
+        {mobileTabs.map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              onClick={() => onChangeTab(tab.id)}
+              aria-current={active ? 'page' : undefined}
+              className={`relative flex-1 h-14 flex flex-col items-center justify-center gap-1 text-[11px] transition-colors ${
+                active ? 'text-ink font-medium' : 'text-ink-3'
+              }`}
+            >
+              <Icon className="w-5 h-5" strokeWidth={active ? 2.2 : 1.8} />
+              {tab.label}
+              {tab.count > 0 && (
+                <span className="absolute top-2 left-1/2 ml-1 inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-full text-[10px] font-semibold bg-brand text-white">
+                  {tab.count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+        <button
+          onClick={onOpenProfileDrawer}
+          className="flex-1 h-14 flex flex-col items-center justify-center gap-1 text-[11px] text-ink-3"
+        >
+          {profile ? <GeneratedAvatar seed={profile.avatar.seed} portrait={profile.avatar} size={20} /> : <User className="w-5 h-5" strokeWidth={1.8} />}
+          我的
+        </button>
+      </nav>
+    </>
   );
-};
+}

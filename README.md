@@ -26,9 +26,10 @@
 ### 核心亮点
 
 1. **克制、无社交包袱的全链路体验**
-   - **今日推荐**：杂志风单卡精读排版（定制水粉风校园场景插画与人物肖像、问答引文、华科实名学籍徽章），支持 3D 拖拽切换与空位认领。
-   - **搭子广场**：双列实时动态卡片流，支持按场景筛选；点击发布（`+ 发需求`）写入本地 SQLite 后，**立即返回 Top-3 互惠候选人并支持一步成局**。
-   - **单次轻约定闭环（双向成局 → 临时沟通 → 暗号签到 → 靠谱归档）**：无需一上来交换私人微信背负社交债务；成局后生成带 `#XXXX` 碰面暗号的实体票券，内置阅后归档的轻聊天、Hustoday 锁屏定时推送、线下暗号核验签到及事后靠谱度评价（评价后自动归档并更新信誉池）。
+   - **今日推荐**：一次精读一位同学的单卡排版（对方原话、能提供 / 想找 / 约定、共同空档与建议地点、平实的推荐理由），匹配分数收在「匹配详情」里。
+   - **搭子广场**支持按场景、校区和共同空档筛选。发布需求后，系统会推荐最多三位供需互补的搭子。
+   - **我的名片**支持用昵称注册。可以选用六套剪纸头像，在预制基础上调整发型、衣领、眼镜和配色，也可以上传照片。头像存入后端，当前浏览器保留编辑凭据。改头像后，已发布的需求和相关行程卡也会更新。
+   - **我的约定**支持两张注册名片互发邀请、接受、婉拒、撤回及成局后聊天。访客帖与示例名片用于模拟体验。
 
 2. **双向互惠配对小模型（`Matchust-SLM`）+ 纳什公平分配（`NSW`）**
    - **打破对称向量检索局限**：传统双塔余弦相似度 $\cos(e_A, e_B)$ 往往会误推“两个纯后端互撞”，而漏召回“后端寻 UI 设计 vs UI 设计寻后端”的互补搭档。Matchust 显式构建非对称槽位 `[OFFER]` / `[SEEK]` / `[BOUNDARY]`，解耦评估 $P(A \to B)$、$P(B \to A)$ 与相处边界融洽度。
@@ -57,22 +58,28 @@ Matchust/
 │   ├── .env.example                     # 环境变量配置模板
 │   └── requirements.txt                 # Python 后端依赖
 ├── frontend/
-│   ├── public/art/                      # 定制水粉风校园场景封面与学生插画肖像
+│   ├── public/                           # 站点图标
 │   ├── src/
 │   │   ├── components/
-│   │   │   ├── Navbar.tsx               # 极简顶部导航栏
-│   │   │   ├── AvatarPortrait.tsx       # 定制手绘人物头像组件
-│   │   │   ├── CampusCoverArt.tsx       # 华科四场景水粉封面与暗角叠层组件
-│   │   │   ├── CuratedMatchView.tsx     # 「今日推荐」3D 叠卡精读与空位交互视图
-│   │   │   ├── PlazaGridView.tsx        # 「搭子广场」双列席位卡片动态视图
+│   │   │   ├── Navbar.tsx               # 顶部导航（桌面）与底部 Tab（移动端）
+│   │   │   ├── GeneratedAvatar.tsx      # 代码生成的统一风格人物头像（纯 SVG）
+│   │   │   ├── RecommendationCard.tsx   # 「今日推荐」单卡：事实、理由与匹配详情
+│   │   │   ├── CuratedMatchView.tsx     # 「今日推荐」单卡精读视图
+│   │   │   ├── PlazaGridView.tsx        # 「搭子广场」双列卡片与详情弹窗
 │   │   │   ├── ContractsView.tsx        # 「我的约定」全生命周期票券（沟通/签到/评价/归档）
 │   │   │   ├── ProfileDrawer.tsx        # 「我的名片」偏好与冰岩账号同步抽屉
 │   │   │   ├── PublishModal.tsx         # 发布搭子需求并即刻展示 Top-3 推荐弹窗
+│   │   │   ├── InviteDialog.tsx        # 发起约定的确认弹窗
+│   │   │   ├── SceneTabs.tsx            # 场景切换
+│   │   │   ├── ui/                      # Button、Modal 基础组件
 │   │   │   └── AlgorithmLabView.tsx     # 「算法评测」对比实验与全局匹配仿真
+│   │   ├── constants/scenes.ts           # 场景名称与配色
+│   │   ├── lib/                          # 头像生成器（avatar.ts）与文案格式化
+│   │   ├── preview/                      # 设计样板页（?preview=avatar | card）
 │   │   ├── api.ts                       # 前端接口请求封装
 │   │   ├── types.ts                     # TypeScript 类型定义
 │   │   ├── App.tsx                      # 应用根组件
-│   │   └── index.css                    # 主题色板与排版样式
+│   │   └── index.css                    # 设计 token（Tailwind v4 @theme）
 │   ├── package.json
 │   └── vite.config.ts
 └── docs/
@@ -107,7 +114,7 @@ npm install
 npm run dev
 ```
 
-打开 `http://127.0.0.1:5173` 即可使用（内置华科沙盒数据开箱即用；在右上角「我的名片」中填入 [open.bingyan.net/keys](https://open.bingyan.net/keys) 创建的 API Key 即可切换为真实课表与手机推送）。
+打开 `http://127.0.0.1:5173` 即可使用（内置华科沙盒数据开箱即用；在右上角「我的名片」注册后填入 [open.bingyan.net/keys](https://open.bingyan.net/keys) 创建的 API Key 即可切换为真实课表与手机推送）。设计样板页：`/?preview=avatar`（头像）与 `/?preview=card`（卡片）。
 
 ### 离线数据合成与小模型微调（GPU 环境）
 
@@ -136,9 +143,10 @@ python train_match_slm.py --data_path ./HUST-CoMatch-8K.jsonl --output_dir ./che
 ### Key Highlights
 
 1. **Calm, End-to-End Experience Without Social Debt**
-   - **Curated Daily Feed (`今日推荐`)**: Editorial single-card layout inspired by Hinge and Luma, pairing bespoke gouache campus cover art and illustrated student portraits with 3D swipeable cards and seat claiming.
-   - **Open Plaza (`搭子广场`)**: Clean two-column activity grid; posting a new buddy request (`+ 发需求`) persists to SQLite and **instantly surfaces Top-3 reciprocal matches** ready to confirm in one click.
-   - **Full Contract Lifecycle (`我的约定`)**: End-to-end physical pass flow (`Match → Ephemeral Chat → #XXXX Check-in → Reliability Rating & Archive`) with Hustoday lock-screen reminders and zero premature personal contact sharing.
+   - **Curated Daily Feed (`今日推荐`)**: One candidate at a time — their own words, what they offer / seek / agree to, shared free slots and a fair midpoint, with plain-language reasons and scores tucked into a details panel.
+   - **Open Plaza (`搭子广场`)** filters requests by activity, campus and shared availability. Publishing a request returns up to three reciprocal matches.
+   - **My Card (`我的名片`)** lets students register a nickname, choose from six paper-cut portraits, change their hair, collar, glasses and colors, or upload a photo. The server stores the avatar and the registering browser keeps the editing credential. Existing posts and related tickets show the updated portrait.
+   - **My Contracts** lets registered profiles send, accept, decline and withdraw invitations. Chat and the meetup code unlock after acceptance.
 
 2. **Reciprocal Small Language Model (`Matchust-SLM`) + Nash Social Welfare (`NSW`)**
    - **Beyond Symmetric Cosine Similarity**: Standard bi-encoder embeddings $\cos(e_A, e_B)$ frequently misfire on complementary requests (e.g., matching *Backend seeking UI* with another *Backend seeking UI*, while missing *UI seeking Backend*). Matchust serializes asymmetric `[OFFER]`, `[SEEK]`, and `[BOUNDARY]` slots to model $P(A \to B)$, $P(B \to A)$, and collaboration harmony independently.
@@ -167,9 +175,9 @@ Matchust/
 │   ├── .env.example                     # Environment configuration template
 │   └── requirements.txt                 # Backend Python dependencies
 ├── frontend/
-│   ├── public/art/                      # Bespoke gouache campus scene covers & student portraits
+│   ├── public/                           # Site icon
 │   ├── src/
-│   │   ├── components/                  # Editorial cards, full-loop pass wallet & algorithm lab
+│   │   ├── components/                  # Nav, recommendation card, plaza, contract wallet, lab, ui/
 │   │   ├── api.ts                       # Typed API client
 │   │   ├── types.ts                     # TypeScript definitions
 │   │   ├── App.tsx                      # Root application state
@@ -208,7 +216,7 @@ npm install
 npm run dev
 ```
 
-Visit `http://127.0.0.1:5173`. The app runs out of the box in sandbox mode; click **我的名片 (My Card)** in the top-right corner and paste an API key from [open.bingyan.net/keys](https://open.bingyan.net/keys) to sync your live HUST schedule and phone push notifications.
+Visit `http://127.0.0.1:5173`. The app runs out of the box in sandbox mode; click **我的名片 (My Card)** in the top-right corner to register, then paste an API key from [open.bingyan.net/keys](https://open.bingyan.net/keys) to sync your live HUST schedule and phone push notifications. Design review pages: `/?preview=avatar` and `/?preview=card`.
 
 ### Offline Data Synthesis & SLM Fine-Tuning (GPU)
 
@@ -226,6 +234,18 @@ python train_match_slm.py --data_path ./HUST-CoMatch-8K.jsonl --output_dir ./che
 ## Roadmap
 
 - [x] Full end-to-end closed loop (`Match → Ephemeral Chat → #XXXX Check-in → Reliability Archive`) with SQLite persistence
-- [x] Bespoke gouache campus art assets (`frontend/public/art/`) and instant Top-3 matching upon posting
+- [x] Code-generated character avatars (`frontend/src/lib/avatar.ts`), single-card recommendations and instant Top-3 matching upon posting
 - [ ] Generate the full `HUST-CoMatch-8K` distillation dataset and plug trained `Matchust-SLM` checkpoints into production inference
 - [ ] Add multi-user Bingyan OAuth sessions for live concurrent Hackathon closing-demo matching
+
+## 演示范围 / Demo scope
+
+在两个独立浏览器配置中分别注册名片。一方在广场发布需求，另一方打开帖子并发送邀请。发布者在「我的约定」接受后，双方即可聊天和签到，由邀请人评价归档。页面可见时，约定页每 5 秒刷新，其他页面每 30 秒刷新。访客共用演示行程，旧数据保留在访客区。冰岩连接按名片隔离，凭据仅保存在单个服务进程内，重启后需重新连接。发帖时仅公开主动勾选的空档。真人约定暂不提供冰岩推送和代报名。
+
+演示聊天默认本地生成回复。只有显式设置 `MATCHUST_REMOTE_DEMO_CHAT=1` 并配置模型服务时，才会把演示聊天内容发送给该服务。真人对话不调用模型。
+
+在 backend 目录运行 `.venv\Scripts\python.exe -m unittest discover -s tests -v` 可用临时数据库验证双方权限、聊天方向和并发决策。
+
+Use separate browser profiles to test invitations. Registered profiles see their own tickets. Guests share the demo inbox, including legacy tickets. Bingyan credentials are held per profile in a single worker. Only explicitly selected time slots are published. External processing of demo chat requires explicit opt-in. Recommendations use reciprocal rules and the allocation benchmark uses synthetic data.
+
+广场横幅 / Plaza banner: [VM 4690 Wuhan Huazhong Keji Daxue campus](https://commons.wikimedia.org/wiki/File:VM_4690_Wuhan_Huazhong_Keji_Daxue_campus.jpg) by Vmenkov, cropped and converted to WebP, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).

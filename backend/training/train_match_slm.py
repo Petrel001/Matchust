@@ -14,8 +14,8 @@ from __future__ import annotations
 
 import argparse
 import json
-from dataclasses import dataclass
-from typing import Dict, List
+from pathlib import Path
+from typing import Dict
 
 try:
     import torch
@@ -129,7 +129,11 @@ def main() -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     tokenizer = AutoTokenizer.from_pretrained(args.backbone)
     ds = CoMatchDataset(args.data_path, tokenizer)
+    if not len(ds):
+        parser.error("--data_path must contain at least one labeled training example")
     loader = DataLoader(ds, batch_size=args.batch_size, shuffle=True)
+    checkpoint = Path(f"{args.output_dir}.pt")
+    checkpoint.parent.mkdir(parents=True, exist_ok=True)
 
     model = MultiHeadReciprocalSLM(args.backbone).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
@@ -156,8 +160,8 @@ def main() -> None:
             total_loss += float(loss.item())
         print(f"Epoch {epoch + 1}/{args.epochs} | Loss: {total_loss / max(1, len(loader)):.4f}")
 
-    torch.save(model.state_dict(), f"{args.output_dir}.pt")
-    print(f"Saved Matchust-SLM checkpoint to {args.output_dir}.pt")
+    torch.save(model.state_dict(), checkpoint)
+    print(f"Saved Matchust-SLM checkpoint to {checkpoint}")
 
 
 if __name__ == "__main__":
