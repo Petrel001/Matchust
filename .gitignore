@@ -67,3 +67,6 @@ Thumbs.db
 src/backend/uploads/
 src/backend/backups/
 src/backend/private/
+
+# Local release artifacts
+/release/

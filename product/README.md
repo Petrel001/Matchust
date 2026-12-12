@@ -71,3 +71,7 @@ flowchart TD
 协作小测只帮助描述偏好，未经标准化心理测评验证。自填 MBTI 不参与排序。每个产品队伍的容量由队长设置，与本次比赛报名人数限制无关。
 
 内测时可按场景观察邀请接受率（接受数除以已处理邀请数）、履约率（完成签到的约定数除以已接受约定数）和从创建到满员的时长。统计前需明确授权、时间窗口和去重方式，排除示例数据。目前只有[合成排序评测](../src/docs/SEMANTIC.md)，尚无真实校园成队率结论。
+
+## 图片来源
+
+广场横幅 / Plaza banner: [VM 4690 Wuhan Huazhong Keji Daxue campus](https://commons.wikimedia.org/wiki/File:VM_4690_Wuhan_Huazhong_Keji_Daxue_campus.jpg) by Vmenkov, cropped and converted to WebP, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).

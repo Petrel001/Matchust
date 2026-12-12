@@ -1,0 +1,14 @@
+services:
+  matchust:
+    build: .
+    ports:
+      - "127.0.0.1:${MATCHUST_PORT:-8787}:8787"
+    environment:
+      MATCHUST_SEMANTIC: "${MATCHUST_SEMANTIC:-1}"
+      MATCHUST_CPU_THREADS: "1"
+    volumes:
+      - data:/data
+      - models:/app/backend/models
+volumes:
+  data:
+  models:
